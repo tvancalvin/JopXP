@@ -38,9 +38,9 @@ JopXP is a native 32-bit notes app for Windows XP, Vista and 7. It stores notes 
 
 ## Screenshots
 
-| ReactOS | Windows XP |
-| --- | --- |
-| ![JopXP on ReactOS](screenshots/jopxp-reactos.png) | ![JopXP on Windows XP](screenshots/jopxp-windows-xp.png) |
+| ReactOS | Windows XP | LiberNT |
+| --- | --- | --- |
+| ![JopXP on ReactOS](screenshots/jopxp-reactos.png) | ![JopXP on Windows XP](screenshots/jopxp-windows-xp.png) | ![JopXP on LiberNT](screenshots/jopxp-libernt.png) |
 
 ## Requirements
 
