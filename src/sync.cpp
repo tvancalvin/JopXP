@@ -512,7 +512,7 @@ bool httpExchange(const std::wstring& method, const std::wstring& path, const st
                   const std::wstring* serverUser, const std::wstring* serverPass, HttpResp& out, DWORD& lastErr) {
     out = HttpResp();
     lastErr = 0;
-    HINTERNET hSession = WinHttpOpen(L"JopXP/0.1.0-alpha", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET hSession = WinHttpOpen(L"JopXP/0.2.0-beta", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) { lastErr = GetLastError(); return false; }
     WinHttpSetTimeouts(hSession, 15000, 15000, 20000, 30000);
     HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), port, 0);
