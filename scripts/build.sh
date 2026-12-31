@@ -51,3 +51,4 @@ echo "LINK dist/JopXP.exe"
     -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lole32 -luuid -lgdiplus -lwinhttp -ladvapi32 -lcrypt32 -lgdi32 -luser32 -lwinmm -lkernel32
 file dist/JopXP.exe
 ls -la dist/JopXP.exe
+if [ -f help/JopXP.chm ]; then cp -f help/JopXP.chm dist/JopXP.chm; fi

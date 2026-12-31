@@ -31,26 +31,60 @@ struct WaitCursor {
 inline COLORREF CREF(int r, int g, int b) { return RGB(r, g, b); }
 inline Color GC(COLORREF c, int a = 255) { return Color((BYTE)a, GetRValue(c), GetGValue(c), GetBValue(c)); }
 
-const COLORREF CL_WHITE = CREF(255, 255, 255);
-const COLORREF CL_SIDEBAR = CREF(245, 246, 248);
-const COLORREF CL_BORDER = CREF(225, 228, 232);
-const COLORREF CL_TEXT = CREF(31, 35, 40);
-const COLORREF CL_MUTED = CREF(107, 114, 128);
-const COLORREF CL_FAINT = CREF(148, 163, 184);
-const COLORREF CL_ACCENT = CREF(37, 99, 235);
-const COLORREF CL_ACCENT_DARK = CREF(29, 78, 216);
-const COLORREF CL_ACCENT_SOFT = CREF(232, 240, 254);
-const COLORREF CL_HOVER = CREF(240, 244, 249);
-const COLORREF CL_SELECT = CREF(232, 241, 253);
-const COLORREF CL_INPUT = CREF(241, 243, 245);
-const COLORREF CL_DANGER = CREF(220, 38, 38);
-const COLORREF CL_DANGER_SOFT = CREF(254, 236, 236);
-const COLORREF CL_GREEN = CREF(22, 163, 74);
-const COLORREF CL_AMBER = CREF(217, 119, 6);
-const COLORREF CL_FAV = CREF(234, 148, 12);
-const COLORREF CL_CHIP = CREF(232, 238, 249);
-const COLORREF CL_SEP = CREF(238, 240, 243);
-const COLORREF CL_SELECT_TEXT = CREF(20, 51, 95);
+bool g_darkMode = false;
+#define CL_WHITE (g_darkMode ? CREF(27, 29, 34) : CREF(255, 255, 255))
+#define CL_SIDEBAR (g_darkMode ? CREF(24, 26, 31) : CREF(245, 246, 248))
+#define CL_BORDER (g_darkMode ? CREF(55, 60, 70) : CREF(225, 228, 232))
+#define CL_TEXT (g_darkMode ? CREF(230, 234, 240) : CREF(31, 35, 40))
+#define CL_MUTED (g_darkMode ? CREF(156, 163, 175) : CREF(107, 114, 128))
+#define CL_FAINT (g_darkMode ? CREF(112, 122, 140) : CREF(148, 163, 184))
+#define CL_ACCENT (g_darkMode ? CREF(96, 165, 250) : CREF(37, 99, 235))
+#define CL_ACCENT_DARK (g_darkMode ? CREF(59, 130, 246) : CREF(29, 78, 216))
+#define CL_ACCENT_SOFT (g_darkMode ? CREF(30, 45, 70) : CREF(232, 240, 254))
+#define CL_HOVER (g_darkMode ? CREF(40, 44, 52) : CREF(240, 244, 249))
+#define CL_SELECT (g_darkMode ? CREF(31, 50, 78) : CREF(232, 241, 253))
+#define CL_INPUT (g_darkMode ? CREF(38, 41, 48) : CREF(241, 243, 245))
+#define CL_DANGER (g_darkMode ? CREF(248, 113, 113) : CREF(220, 38, 38))
+#define CL_DANGER_SOFT (g_darkMode ? CREF(70, 30, 32) : CREF(254, 236, 236))
+#define CL_GREEN (g_darkMode ? CREF(74, 222, 128) : CREF(22, 163, 74))
+#define CL_AMBER (g_darkMode ? CREF(251, 191, 36) : CREF(217, 119, 6))
+#define CL_FAV (g_darkMode ? CREF(251, 191, 36) : CREF(234, 148, 12))
+#define CL_CHIP (g_darkMode ? CREF(38, 50, 72) : CREF(232, 238, 249))
+#define CL_SEP (g_darkMode ? CREF(45, 49, 57) : CREF(238, 240, 243))
+#define CL_SELECT_TEXT (g_darkMode ? CREF(219, 234, 254) : CREF(20, 51, 95))
+
+struct DfColorOption {
+    const wchar_t* name;
+    COLORREF rgb;
+};
+static const DfColorOption kDfColors[] = {
+    { L"Theme default", RGB(0, 0, 0) },
+    { L"Soft gray", RGB(232, 235, 239) },
+    { L"Warm paper", RGB(244, 236, 220) },
+    { L"Sage green", RGB(226, 236, 226) },
+    { L"Sky blue", RGB(223, 235, 246) },
+    { L"Lavender", RGB(235, 231, 245) },
+    { L"Soft rose", RGB(246, 233, 235) },
+    { L"Dark slate", RGB(45, 49, 56) }
+};
+const int kDfColorCount = (int)(sizeof(kDfColors) / sizeof(kDfColors[0]));
+
+const int FMT_BTN = 28;
+const int FMT_GAP = 1;
+const int DF_BAR_H = 34;
+const int DF_BAR_PAD = 8;
+const int DF_FMT_COUNT = 11;
+
+RECT formatIconRect(int x, int y, int index) {
+    int left = x + index * (FMT_BTN + FMT_GAP);
+    return { left, y, left + FMT_BTN, y + FMT_BTN };
+}
+
+RECT dfToolbarBarRect(const Layout& L) {
+    int barW = DF_FMT_COUNT * (FMT_BTN + FMT_GAP) - FMT_GAP + DF_BAR_PAD * 2;
+    int barX = L.toolbar.left + ((L.toolbar.right - L.toolbar.left) - barW) / 2;
+    return { barX, L.toolbar.top, barX + barW, L.toolbar.top + DF_BAR_H };
+}
 
 const int ID_EDITOR = 201;
 const int ID_TITLE = 202;
@@ -63,6 +97,7 @@ const UINT_PTR TIMER_TOAST = 3;
 const UINT_PTR TIMER_MINUTE = 4;
 
 WNDPROC g_origEditorProc = nullptr;
+WNDPROC g_origPreviewProc = nullptr;
 WNDPROC g_origTitleProc = nullptr;
 WNDPROC g_origSearchProc = nullptr;
 WNDPROC g_origListProc = nullptr;
@@ -315,20 +350,31 @@ DWORD CALLBACK rtfStreamIn2(DWORD_PTR dwCookie, LPBYTE pbBuff, LONG cb, LONG* pc
     return 0;
 }
 
-bool loadRtf(HWND hwnd, const std::wstring& rtf) {
+bool loadRtf(HWND hwnd, const std::wstring& rtf, bool readOnly) {
     // EDITSTREAM without SF_UNICODE expects a byte stream. The RTF is ASCII (non-ASCII
     // characters use \uN escapes), so UTF-8 bytes are safe here.
-    bool readOnly = (GetWindowLongW(hwnd, GWL_STYLE) & ES_READONLY) != 0;
-    if (readOnly) SendMessageW(hwnd, EM_SETREADONLY, FALSE, 0);
+    SendMessageW(hwnd, EM_SETREADONLY, FALSE, 0);
     RtfCookie cookie;
     cookie.bytes = util::narrow(rtf);
     EDITSTREAM es = {};
     es.dwCookie = (DWORD_PTR)&cookie;
     es.pfnCallback = rtfStreamIn2;
     LRESULT res = SendMessageW(hwnd, EM_STREAMIN, SF_RTF, (LPARAM)&es);
-    if (readOnly) SendMessageW(hwnd, EM_SETREADONLY, TRUE, 0);
+    SendMessageW(hwnd, EM_SETREADONLY, readOnly ? TRUE : FALSE, 0);
     (void)res; // 0 characters is a valid result for an empty document
     return es.dwError == 0;
+}
+
+// Plain text from a rich edit control, with one code point per character offset.
+std::wstring getRichDocText(HWND h) {
+    int total = (int)SendMessageW(h, WM_GETTEXTLENGTH, 0, 0);
+    if (total <= 0) return L"";
+    std::wstring s((size_t)total + 2, L'\0');
+    TEXTRANGE tr = {};
+    tr.chrg.cpMin = 0; tr.chrg.cpMax = total; tr.lpstrText = &s[0];
+    int got = (int)SendMessageW(h, EM_GETTEXTRANGE, 0, (LPARAM)&tr);
+    s.resize((size_t)std::max(got, 0));
+    return s;
 }
 
 
@@ -338,18 +384,73 @@ void addMenuItem(HMENU menu, UINT id, const wchar_t* text) {
 
 LRESULT CALLBACK EditorSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     JopApp* app = AppFrom(h);
+    if (msg == WM_RBUTTONDOWN && app && app->distractionFree) {
+        app->toggleDistractionFreeToolbar();
+        return 0;
+    }
     if (msg == WM_KEYDOWN && wp == VK_TAB && app) {
         app->insertAtSelection(L"  ");
+        return 0;
+    }
+    if (msg == WM_MOUSEWHEEL && app && (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL)) {
+        int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        if (delta > 0) app->zoomView(1);
+        else if (delta < 0) app->zoomView(-1);
         return 0;
     }
     return CallWindowProcW(g_origEditorProc, h, msg, wp, lp);
 }
 
+LRESULT CALLBACK PreviewSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    JopApp* app = AppFrom(h);
+    if (msg == WM_RBUTTONDOWN && app && app->distractionFree) {
+        app->toggleDistractionFreeToolbar();
+        return 0;
+    }
+    if (msg == WM_MOUSEWHEEL && app && (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL)) {
+        int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        if (delta > 0) app->zoomView(1);
+        else if (delta < 0) app->zoomView(-1);
+        return 0;
+    }
+    return CallWindowProcW(g_origPreviewProc, h, msg, wp, lp);
+}
+
+void drawEditPlaceholder(HWND h, const wchar_t* text) {
+    if (!g_darkMode || GetWindowTextLengthW(h) != 0 || GetFocus() == h) return;
+    HDC dc = GetDC(h);
+    RECT rc;
+    GetClientRect(h, &rc);
+    HFONT font = (HFONT)SendMessageW(h, WM_GETFONT, 0, 0);
+    HFONT old = font ? (HFONT)SelectObject(dc, font) : nullptr;
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(156, 163, 175));
+    rc.left += 2;
+    rc.right -= 2;
+    DrawTextW(dc, text, -1, &rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (old) SelectObject(dc, old);
+    ReleaseDC(h, dc);
+}
+
 LRESULT CALLBACK TitleSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     JopApp* app = AppFrom(h);
+    if (msg == WM_RBUTTONDOWN && app && app->distractionFree) {
+        app->toggleDistractionFreeToolbar();
+        return 0;
+    }
     if (msg == WM_KEYDOWN && app) {
         if (wp == VK_RETURN) { app->commitEditor(true); SetFocus(app->editor); return 0; }
         if (wp == VK_ESCAPE) { SetFocus(app->editor); return 0; }
+    }
+    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
+        LRESULT r = CallWindowProcW(g_origTitleProc, h, msg, wp, lp);
+        InvalidateRect(h, nullptr, TRUE);
+        return r;
+    }
+    if (msg == WM_PAINT) {
+        LRESULT r = CallWindowProcW(g_origTitleProc, h, msg, wp, lp);
+        drawEditPlaceholder(h, L"Untitled");
+        return r;
     }
     return CallWindowProcW(g_origTitleProc, h, msg, wp, lp);
 }
@@ -366,14 +467,66 @@ LRESULT CALLBACK SearchSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (wp == VK_DOWN || wp == VK_RETURN) { SetFocus(app->noteList); return 0; }
     }
+    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
+        LRESULT r = CallWindowProcW(g_origSearchProc, h, msg, wp, lp);
+        InvalidateRect(h, nullptr, TRUE);
+        return r;
+    }
+    if (msg == WM_PAINT) {
+        LRESULT r = CallWindowProcW(g_origSearchProc, h, msg, wp, lp);
+        drawEditPlaceholder(h, L"Search notes... (Ctrl+F)");
+        return r;
+    }
     return CallWindowProcW(g_origSearchProc, h, msg, wp, lp);
 }
 
 LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     JopApp* app = AppFrom(h);
     if (!app) return DefWindowProcW(h, msg, wp, lp);
+    auto nearRight = [&]() {
+        if (app->listCollapsed) return false;
+        POINT p; GetCursorPos(&p); ScreenToClient(h, &p);
+        RECT rc; GetClientRect(h, &rc);
+        return p.x >= rc.right - 6;
+    };
     switch (msg) {
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT && (app->draggingList || nearRight())) {
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                return TRUE;
+            }
+            break;
+        case WM_LBUTTONDOWN: {
+            POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+            RECT crc; GetClientRect(h, &crc);
+            if (!app->listCollapsed && pt.x >= crc.right - 6) {
+                app->draggingList = true;
+                app->listHover = -1;
+                SetCapture(h);
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                InvalidateRect(h, nullptr, FALSE);
+                return 0;
+            }
+            LRESULT idx = SendMessageW(h, LB_ITEMFROMPOINT, 0, MAKELPARAM(pt.x, pt.y));
+            if (!HIWORD(idx)) {
+                int i = (int)LOWORD(idx);
+                if (i >= 0 && i < (int)app->items.size()) {
+                    if (pt.x < 36 && app->items[i].isTodo && app->items[i].deletedTime == 0) {
+                        app->commitEditor(false);
+                        app->toggleTodoCompleted(app->items[i].id);
+                        return 0;
+                    }
+                }
+            }
+            return CallWindowProcW(g_origListProc, h, msg, wp, lp);
+        }
         case WM_MOUSEMOVE: {
+            if (app->draggingList) {
+                POINT sp; GetCursorPos(&sp); ScreenToClient(app->hwnd, &sp);
+                Layout L = app->getLayout();
+                app->setListWidth((int)sp.x - L.sidebarW);
+                return 0;
+            }
             POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
             BOOL outside = FALSE;
             LRESULT idx = SendMessageW(h, LB_ITEMFROMPOINT, 0, MAKELPARAM(pt.x, pt.y));
@@ -391,21 +544,23 @@ LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             app->mouseTracking = false;
             if (app->listHover != -1) { app->listHover = -1; InvalidateRect(h, nullptr, FALSE); }
             break;
-        case WM_LBUTTONDOWN: {
-            POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            LRESULT idx = SendMessageW(h, LB_ITEMFROMPOINT, 0, MAKELPARAM(pt.x, pt.y));
-            if (!HIWORD(idx)) {
-                int i = (int)LOWORD(idx);
-                if (i >= 0 && i < (int)app->items.size()) {
-                    if (pt.x < 36 && app->items[i].isTodo && app->items[i].deletedTime == 0) {
-                        app->commitEditor(false);
-                        app->toggleTodoCompleted(app->items[i].id);
-                        return 0;
-                    }
-                }
+        case WM_LBUTTONUP:
+            if (app->draggingList) {
+                app->draggingList = false;
+                ReleaseCapture();
+                app->store.setIntSetting(L"ui.listWidth", app->customListWidth);
+                InvalidateRect(app->hwnd, nullptr, FALSE);
+                InvalidateRect(h, nullptr, FALSE);
+                return 0;
             }
             break;
-        }
+        case WM_CAPTURECHANGED:
+            if (app->draggingList && (HWND)lp != h) {
+                app->draggingList = false;
+                app->store.setIntSetting(L"ui.listWidth", app->customListWidth);
+                InvalidateRect(app->hwnd, nullptr, FALSE);
+            }
+            break;
         case WM_RBUTTONDOWN: {
             POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
             LRESULT idx = SendMessageW(h, LB_ITEMFROMPOINT, 0, MAKELPARAM(pt.x, pt.y));
@@ -425,7 +580,12 @@ LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_KEYDOWN:
             if (wp == VK_DELETE && app->hasNote) { app->deleteCurrentNote(false); return 0; }
-            if (wp == VK_RETURN && app->hasNote) { app->commitEditor(false); SetFocus(app->editor); return 0; }
+            if (wp == VK_RETURN && app->hasNote) {
+                app->commitEditor(false);
+                if (app->layoutMode == 3) SetFocus(app->preview);
+                else SetFocus(app->editor);
+                return 0;
+            }
             break;
         case WM_PAINT: {
             LRESULT r = CallWindowProcW(g_origListProc, h, msg, wp, lp);
@@ -456,6 +616,12 @@ LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     JopApp* app = AppFrom(h);
     if (!app) return DefWindowProcW(h, msg, wp, lp);
+    auto nearRight = [&]() {
+        if (app->sidebarCollapsed) return false;
+        POINT p; GetCursorPos(&p); ScreenToClient(h, &p);
+        RECT rc; GetClientRect(h, &rc);
+        return p.x >= rc.right - 6;
+    };
     switch (msg) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
@@ -466,9 +632,43 @@ LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_ERASEBKGND:
             return 1;
-        case WM_LBUTTONDOWN:
-            app->onSidebarClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), false);
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT && (app->draggingSidebar || nearRight())) {
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                return TRUE;
+            }
+            break;
+        case WM_LBUTTONDOWN: {
+            POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+            RECT crc; GetClientRect(h, &crc);
+            if (!app->sidebarCollapsed && pt.x >= crc.right - 6) {
+                app->draggingSidebar = true;
+                app->sidebarHover = -1;
+                app->sidebarToggleHover = false;
+                SetCapture(h);
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                return 0;
+            }
+            app->onSidebarClick(pt.x, pt.y, false);
             return 0;
+        }
+        case WM_LBUTTONUP:
+            if (app->draggingSidebar) {
+                app->draggingSidebar = false;
+                ReleaseCapture();
+                app->store.setIntSetting(L"ui.sidebarWidth", app->customSidebarWidth);
+                InvalidateRect(app->hwnd, nullptr, FALSE);
+                InvalidateRect(h, nullptr, FALSE);
+                return 0;
+            }
+            break;
+        case WM_CAPTURECHANGED:
+            if (app->draggingSidebar && (HWND)lp != h) {
+                app->draggingSidebar = false;
+                app->store.setIntSetting(L"ui.sidebarWidth", app->customSidebarWidth);
+                InvalidateRect(app->hwnd, nullptr, FALSE);
+            }
+            break;
         case WM_RBUTTONDOWN:
             app->onSidebarClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), true);
             return 0;
@@ -477,6 +677,11 @@ LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_MOUSEMOVE: {
             POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+            if (app->draggingSidebar) {
+                POINT sp; GetCursorPos(&sp); ScreenToClient(app->hwnd, &sp);
+                app->setSidebarWidth((int)sp.x);
+                return 0;
+            }
             RECT crc; GetClientRect(h, &crc);
             bool overToggle = app->sidebarCollapsed ||
                 (pt.x >= crc.right - 36 && pt.x <= crc.right - 8 && pt.y >= 4 && pt.y <= 34);
@@ -521,7 +726,7 @@ LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 
 namespace ui {
 const wchar_t* kAppName = L"JopXP";
-const wchar_t* kAppVersion = L"1.0.0";
+const wchar_t* kAppVersion = L"0.1.0-alpha";
 
 std::wstring formatCount(int n, const wchar_t* one, const wchar_t* many) {
     return util::format(L"%d %s", n, n == 1 ? one : many);
@@ -780,7 +985,12 @@ bool JopApp::registerClasses() {
 
 void JopApp::loadSettings() {
     layoutMode = store.getIntSetting(L"editor.layout", 1);
-    if (layoutMode < 0 || layoutMode > 2) layoutMode = 1;
+    if (layoutMode == 2) layoutMode = 3; // old Viewer-only setting becomes WYSIWYG
+    if (layoutMode != 0 && layoutMode != 1 && layoutMode != 3) layoutMode = 1;
+    customSidebarWidth = store.getIntSetting(L"ui.sidebarWidth", 0);
+    if (customSidebarWidth > 0) customSidebarWidth = std::max(140, std::min(420, customSidebarWidth));
+    customListWidth = store.getIntSetting(L"ui.listWidth", 0);
+    if (customListWidth > 0) customListWidth = std::max(180, std::min(520, customListWidth));
     int sr = store.getIntSetting(L"editor.splitRatio", 50);
     splitRatio = std::max(28, std::min(72, sr)) / 100.0;
     editorFontSize = std::max(8, std::min(24, store.getIntSetting(L"editor.fontSize", 11)));
@@ -792,6 +1002,10 @@ void JopApp::loadSettings() {
     sortDesc = store.getIntSetting(L"ui.sortDesc", 1) != 0;
     sidebarCollapsed = store.getIntSetting(L"ui.sidebarCollapsed", 0) != 0;
     listCollapsed = store.getIntSetting(L"ui.listCollapsed", 0) != 0;
+    darkMode = store.getIntSetting(L"ui.darkMode", 0) != 0;
+    g_darkMode = darkMode;
+    distractionFreeColor = store.getIntSetting(L"ui.distractionFreeColor", 1);
+    if (distractionFreeColor < 0 || distractionFreeColor >= kDfColorCount) distractionFreeColor = 1;
 }
 
 void JopApp::createWindows() {
@@ -853,24 +1067,27 @@ void JopApp::createWindows() {
     DWORD editStyle = WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPSIBLINGS | ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL | ES_WANTRETURN | ES_LEFT;
     editor = CreateWindowExW(0, richEditClass.c_str(), L"", editStyle, 0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_EDITOR, hInst, nullptr);
     if (editor) {
-        SendMessageW(editor, EM_SETBKGNDCOLOR, 0, (LPARAM)RGB(255, 255, 255));
+        SendMessageW(editor, EM_SETBKGNDCOLOR, 0, (LPARAM)CL_WHITE);
         SendMessageW(editor, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(2, 2));
         SendMessageW(editor, EM_SETEVENTMASK, 0, ENM_CHANGE);
         SendMessageW(editor, EM_EXLIMITTEXT, 0, 0x7FFFFFF0);
         SetPropW(editor, L"jopxp.app", this);
         g_origEditorProc = (WNDPROC)SetWindowLongPtrW(editor, GWLP_WNDPROC, (LONG_PTR)EditorSubclass);
     }
-    preview = CreateWindowExW(0, richEditClass.c_str(), L"", editStyle | ES_READONLY, 0, 0, 10, 10, hwnd, (HMENU)999, hInst, nullptr);
+    preview = CreateWindowExW(0, richEditClass.c_str(), L"", editStyle, 0, 0, 10, 10, hwnd, (HMENU)999, hInst, nullptr);
     if (preview) {
         ui::attachRichEditImageStorage(preview);
-        SendMessageW(preview, EM_SETBKGNDCOLOR, 0, (LPARAM)RGB(255, 255, 255));
+        SendMessageW(preview, EM_SETBKGNDCOLOR, 0, (LPARAM)CL_WHITE);
         SendMessageW(preview, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(6, 8));
-        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK);
+        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | (layoutMode == 3 ? ENM_CHANGE : 0));
+        SendMessageW(preview, EM_SETREADONLY, TRUE, 0);
+        SetPropW(preview, L"jopxp.app", this);
+        g_origPreviewProc = (WNDPROC)SetWindowLongPtrW(preview, GWLP_WNDPROC, (LONG_PTR)PreviewSubclass);
     }
 
-    brushWhite = CreateSolidBrush(RGB(255, 255, 255));
-    brushSearch = CreateSolidBrush(RGB(243, 244, 246));
-    brushPanel = CreateSolidBrush(RGB(245, 246, 248));
+    brushWhite = CreateSolidBrush(CL_WHITE);
+    brushSearch = CreateSolidBrush(CL_INPUT);
+    brushPanel = CreateSolidBrush(CL_SIDEBAR);
 
     SetTimer(hwnd, TIMER_MINUTE, 60000, nullptr);
 }
@@ -945,10 +1162,105 @@ void JopApp::applyFonts() {
     }
 }
 
+void JopApp::zoomView(int step) {
+    bool doEditor = (layoutMode == 0 || layoutMode == 1);
+    bool doPreview = (layoutMode == 1 || layoutMode == 3);
+    if (dirty && hasNote && !commitEditor(false)) return;
+    int newEditor = editorFontSize;
+    int newPreview = previewFontSize;
+    if (doEditor) newEditor = (step == 0) ? 11 : std::max(8, std::min(24, editorFontSize + step));
+    if (doPreview) newPreview = (step == 0) ? 10 : std::max(8, std::min(20, previewFontSize + step));
+    if (newEditor != editorFontSize) {
+        editorFontSize = newEditor;
+        store.setIntSetting(L"editor.fontSize", editorFontSize);
+    }
+    if (newPreview != previewFontSize) {
+        previewFontSize = newPreview;
+        store.setIntSetting(L"editor.previewFontSize", previewFontSize);
+    }
+    if (doEditor) applyFonts();
+    if (doPreview && hasNote) {
+        lastRenderedRtf.clear();
+        previewDirty = true;
+        renderPreview();
+    }
+    layoutChildren();
+    if (editor) InvalidateRect(editor, nullptr, FALSE);
+    if (preview) InvalidateRect(preview, nullptr, FALSE);
+    InvalidateRect(hwnd, nullptr, FALSE);
+    std::wstring msg;
+    if (layoutMode == 3) msg = util::format(L"WYSIWYG zoom: %d pt", previewFontSize);
+    else if (layoutMode == 0) msg = util::format(L"Editor zoom: %d pt", editorFontSize);
+    else msg = util::format(L"Split zoom: editor %d pt, preview %d pt", editorFontSize, previewFontSize);
+    showToast(msg, 1400);
+}
+
+void JopApp::applyEditorColors() {
+    if (!editor) return;
+    SendMessageW(editor, EM_SETBKGNDCOLOR, 0, (LPARAM)CL_WHITE);
+    CHARFORMAT2W cf = {};
+    cf.cbSize = sizeof(cf);
+    cf.dwMask = CFM_COLOR;
+    cf.crTextColor = CL_TEXT;
+    SendMessageW(editor, EM_SETCHARFORMAT, SCF_DEFAULT, (LPARAM)&cf);
+    SendMessageW(editor, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
+}
+
+COLORREF JopApp::distractionFreeBackground() const {
+    if (distractionFreeColor > 0 && distractionFreeColor < kDfColorCount) return kDfColors[distractionFreeColor].rgb;
+    return darkMode ? RGB(24, 26, 31) : RGB(238, 240, 244);
+}
+
+void JopApp::setDistractionFreeColor(int index) {
+    if (index < 0 || index >= kDfColorCount) index = 1;
+    distractionFreeColor = index;
+    store.setIntSetting(L"ui.distractionFreeColor", index);
+    if (hwnd) InvalidateRect(hwnd, nullptr, TRUE);
+}
+
+void JopApp::applyTheme() {
+    g_darkMode = darkMode;
+    if (brushWhite) { DeleteObject(brushWhite); brushWhite = nullptr; }
+    if (brushSearch) { DeleteObject(brushSearch); brushSearch = nullptr; }
+    if (brushPanel) { DeleteObject(brushPanel); brushPanel = nullptr; }
+    brushWhite = CreateSolidBrush(CL_WHITE);
+    brushSearch = CreateSolidBrush(CL_INPUT);
+    brushPanel = CreateSolidBrush(CL_SIDEBAR);
+    bool wasLoading = loading;
+    loading = true;
+    applyEditorColors();
+    loading = wasLoading;
+    if (preview) SendMessageW(preview, EM_SETBKGNDCOLOR, 0, (LPARAM)CL_WHITE);
+    if (searchEdit) {
+        SendMessageW(searchEdit, EM_SETCUEBANNER, darkMode ? FALSE : TRUE, (LPARAM)L"Search notes... (Ctrl+F)");
+        RedrawWindow(searchEdit, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+    }
+    if (titleEdit) {
+        SendMessageW(titleEdit, EM_SETCUEBANNER, darkMode ? FALSE : TRUE, (LPARAM)L"Untitled");
+        RedrawWindow(titleEdit, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+    }
+    if (sidebar) RedrawWindow(sidebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+    if (noteList) RedrawWindow(noteList, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+    if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void JopApp::toggleDarkMode() {
+    darkMode = !darkMode;
+    store.setIntSetting(L"ui.darkMode", darkMode ? 1 : 0);
+    applyTheme();
+    previewDirty = true;
+    lastRenderedRtf.clear();
+    if (hasNote && layoutMode != 0) renderPreview();
+    layoutChildren();
+    InvalidateRect(hwnd, nullptr, FALSE);
+    showToast(darkMode ? L"Dark mode is on." : L"Light mode is on.", 1800);
+}
+
 void JopApp::applySettings() {
     loadSettings();
+    applyTheme();
     applyFonts();
-    if (hasNote) { previewDirty = true; renderPreview(); }
+    if (hasNote) { lastRenderedRtf.clear(); previewDirty = true; renderPreview(); }
     refreshSidebar();
     layoutChildren();
     InvalidateRect(hwnd, nullptr, FALSE);
@@ -973,16 +1285,77 @@ Layout JopApp::getLayout() const {
     Layout L;
     GetClientRect(hwnd, &L.client);
     int w = L.client.right, h = L.client.bottom;
-    L.topH = 56; L.statusH = 26;
-    L.contentTop = L.topH; L.contentBottom = h - L.statusH;
-    L.sidebarW = w >= 1150 ? 210 : (w >= 1024 ? 190 : 180);
-    L.listW = w >= 1150 ? 290 : (w >= 1024 ? 255 : 240);
-    if (w - L.sidebarW - L.listW < 500) { L.sidebarW = 172; L.listW = 224; }
     L.sidebarCollapsed = sidebarCollapsed;
     L.listCollapsed = listCollapsed;
+    L.splitVisible = (layoutMode == 1);
+
+    if (distractionFree) {
+        L.topH = 0; L.statusH = 0; L.contentTop = 0; L.contentBottom = h;
+        L.sidebarW = 0; L.listW = 0; L.editorX = 0; L.paneW = w;
+        L.listHeaderH = 0; L.toolbarH = 0; L.noteHeaderH = 0;
+        int outerX = std::max(24, std::min(64, w / 16));
+        int outerY = 28;
+        int pageW = std::min(std::max(240, w - 2 * outerX), 1040);
+        if (pageW > w - 2 * outerX) pageW = std::max(0, w - 2 * outerX);
+        int pageX = (w - pageW) / 2;
+        int pageBottom = std::max(outerY + 160, h - outerY);
+        L.editArea = { pageX, outerY, pageX + pageW, pageBottom };
+        const int padX = 32, padTop = 20, padBottom = 20;
+        int contentTop = outerY + padTop;
+        if (dfToolbarActive()) {
+            L.toolbar = { pageX + padX, contentTop, pageX + pageW - padX, contentTop + DF_BAR_H };
+            contentTop = L.toolbar.bottom + 8;
+        }
+        L.titleEdit = { pageX + padX, contentTop, pageX + pageW - padX, contentTop + 34 };
+        int surfaceTop = L.titleEdit.bottom + 10;
+        int surfaceBottom = std::max(surfaceTop + 60, pageBottom - padBottom);
+        int innerL = pageX + padX, innerR = pageX + pageW - padX;
+        bool showWarn = (layoutMode == 3 && wysiwygUnsafe);
+        if (showWarn) {
+            L.wysiwygBanner = { innerL, surfaceTop, innerR, surfaceTop + 46 };
+            surfaceTop += 54;
+        }
+        if (layoutMode == 0) {
+            L.editor = { innerL, surfaceTop, innerR, surfaceBottom };
+        } else if (layoutMode == 3) {
+            L.preview = { innerL, surfaceTop, innerR, surfaceBottom };
+        } else {
+            int splitX = innerL + (int)((innerR - innerL) * splitRatio);
+            int minPane = std::min(160, std::max(40, (innerR - innerL) / 2 - 6));
+            splitX = std::max(innerL + minPane, std::min(innerR - minPane, splitX));
+            L.splitter = { splitX - 4, surfaceTop, splitX + 4, surfaceBottom };
+            L.editor = { innerL, surfaceTop, splitX - 5, surfaceBottom };
+            L.preview = { splitX + 5, surfaceTop, innerR, surfaceBottom };
+        }
+        return L;
+    }
+
+    L.topH = 56; L.statusH = 26;
+    L.contentTop = L.topH; L.contentBottom = h - L.statusH;
+    int defaultSidebar = w >= 1150 ? 210 : (w >= 1024 ? 190 : 180);
+    int defaultList = w >= 1150 ? 290 : (w >= 1024 ? 255 : 240);
+    int sw = customSidebarWidth > 0 ? customSidebarWidth : defaultSidebar;
+    int lw = customListWidth > 0 ? customListWidth : defaultList;
+    sw = std::max(140, std::min(420, sw));
+    lw = std::max(180, std::min(520, lw));
     const int railW = 34;
-    if (L.sidebarCollapsed) L.sidebarW = railW;
-    if (L.listCollapsed) L.listW = railW;
+    if (L.sidebarCollapsed) sw = railW;
+    if (L.listCollapsed) lw = railW;
+    if (!L.sidebarCollapsed && !L.listCollapsed) {
+        int maxTotal = std::max(320, w - 300);
+        if (sw + lw > maxTotal) {
+            int over = sw + lw - maxTotal;
+            int cut = std::min(over, lw - 180);
+            lw -= cut; over -= cut;
+            if (over > 0) sw = std::max(140, sw - over);
+        }
+    } else if (!L.sidebarCollapsed) {
+        sw = std::min(sw, std::max(140, w - lw - 300));
+    } else {
+        lw = std::min(lw, std::max(180, w - sw - 300));
+    }
+    L.sidebarW = sw;
+    L.listW = lw;
     L.editorX = L.sidebarW + L.listW;
     L.paneW = std::max(0, w - L.editorX);
     L.listHeaderH = 54; L.toolbarH = 42; L.noteHeaderH = 86 + L.toolbarH;
@@ -995,6 +1368,8 @@ Layout JopApp::getLayout() const {
     L.btnNew = { w - 16 - 110, 12, w - 16, 44 };
     L.btnSync = { L.btnNew.left - 42, 12, L.btnNew.left - 10, 44 };
 
+    if (!L.sidebarCollapsed) L.sidebarDivider = { L.sidebarW - 5, L.contentTop, L.sidebarW + 1, L.contentBottom };
+    if (!L.listCollapsed) L.listDivider = { L.sidebarW + L.listW - 5, L.contentTop, L.sidebarW + L.listW + 2, L.contentBottom };
     L.sidebar = { 0, L.contentTop, L.sidebarW - 1, L.contentBottom };
     L.listHeader = { L.sidebarW, L.contentTop, L.sidebarW + L.listW - 1, L.contentTop + L.listHeaderH };
     L.listToggle = L.listCollapsed
@@ -1013,11 +1388,13 @@ Layout JopApp::getLayout() const {
     L.toolbar = { L.editorX, L.contentTop + 86, L.editorX + L.paneW, L.contentTop + L.noteHeaderH };
     L.editArea = { L.editorX, L.contentTop + L.noteHeaderH, L.editorX + L.paneW, L.contentBottom };
     L.status = { 0, L.contentBottom, w, h };
+    bool showWarn = (layoutMode == 3 && wysiwygUnsafe);
+    if (showWarn) L.wysiwygBanner = { L.editorX, L.editArea.top, L.editorX + L.paneW, L.editArea.top + 46 };
 
-    L.splitVisible = (layoutMode == 1);
-    if (layoutMode == 2) {
-        int inset = std::max(24, (L.paneW - 820) / 2 + 28);
-        L.preview = { L.editorX + inset, L.editArea.top + 16, L.editorX + L.paneW - inset, L.editArea.bottom - 14 };
+    if (layoutMode == 3) {
+        int inset = std::max(20, (L.paneW - 860) / 2);
+        int topOff = showWarn ? 58 : 12;
+        L.preview = { L.editorX + inset, L.editArea.top + topOff, L.editorX + L.paneW - inset, L.editArea.bottom - 12 };
     } else if (layoutMode == 0) {
         L.editor = { L.editorX + 15, L.editArea.top + 10, L.editorX + L.paneW - 15, L.editArea.bottom - 10 };
     } else {
@@ -1053,19 +1430,20 @@ void JopApp::layoutChildren() {
         if (hdwp) hdwp = DeferWindowPos(hdwp, h, nullptr, r.left, r.top, std::max(0, (int)(r.right - r.left)), std::max(0, (int)(r.bottom - r.top)), SWP_NOZORDER | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
         else SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
-    place(sidebar, L.sidebar, true);
-    place(noteList, L.list, !L.listCollapsed);
-    bool noteVisible = hasNote;
+    bool chrome = !distractionFree;
+    place(sidebar, L.sidebar, chrome && L.sidebarW > 0);
+    place(noteList, L.list, chrome && !L.listCollapsed);
+    bool noteVisible = hasNote && (chrome || distractionFree);
     place(titleEdit, L.titleEdit, noteVisible);
-    bool editorVisible = noteVisible && layoutMode != 2;
-    bool previewVisible = noteVisible && layoutMode != 0;
+    bool editorVisible = hasNote && (layoutMode == 0 || layoutMode == 1);
+    bool previewVisible = hasNote && layoutMode != 0;
     place(editor, L.editor, editorVisible);
     place(preview, L.preview, previewVisible);
 
     // Search edit sits inside the painted rounded search field.
     RECT se = { L.searchBox.left + 34, L.searchBox.top + 6, L.searchBox.right - 32, L.searchBox.bottom - 6 };
-    if (hdwp) hdwp = DeferWindowPos(hdwp, searchEdit, nullptr, se.left, se.top, se.right - se.left, se.bottom - se.top, SWP_NOZORDER | SWP_SHOWWINDOW);
-    else SetWindowPos(searchEdit, nullptr, se.left, se.top, se.right - se.left, se.bottom - se.top, SWP_NOZORDER | SWP_SHOWWINDOW);
+    if (hdwp) hdwp = DeferWindowPos(hdwp, searchEdit, nullptr, se.left, se.top, se.right - se.left, se.bottom - se.top, SWP_NOZORDER | (chrome ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    else SetWindowPos(searchEdit, nullptr, se.left, se.top, se.right - se.left, se.bottom - se.top, SWP_NOZORDER | (chrome ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     if (hdwp) EndDeferWindowPos(hdwp);
 
     int sbMax = sidebarMaxScroll(std::max(0, (int)(L.sidebar.bottom - L.sidebar.top)));
@@ -1090,6 +1468,132 @@ void JopApp::toggleNoteList() {
     listHover = -1;
     layoutChildren();
     InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void JopApp::setSidebarWidth(int newW) {
+    if (sidebarCollapsed || !hwnd) return;
+    RECT rc; GetClientRect(hwnd, &rc);
+    int w = rc.right;
+    int lw = listCollapsed ? 34 : std::max(180, std::min(520, customListWidth > 0 ? customListWidth : (w >= 1150 ? 290 : (w >= 1024 ? 255 : 240))));
+    int maxByWindow = std::max(140, w - lw - 300);
+    customSidebarWidth = std::max(140, std::min(std::min(420, maxByWindow), newW));
+    sidebarHover = -1;
+    sidebarToggleHover = false;
+    layoutChildren();
+    if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void JopApp::setListWidth(int newW) {
+    if (listCollapsed || !hwnd) return;
+    Layout L = getLayout();
+    int maxByWindow = std::max(180, (int)L.client.right - L.sidebarW - 300);
+    customListWidth = std::max(180, std::min(std::min(520, maxByWindow), newW));
+    listHover = -1;
+    layoutChildren();
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void JopApp::setLayoutMode(int mode) {
+    if (mode < 0 || mode > 3) return;
+    if (mode == layoutMode) return;
+    if (layoutMode == 3 && dirty && hasNote && !commitEditor(false)) return;
+    if (mode != 3) {
+        wysiwygUnsafe = false;
+        wysiwygUnsafeReason.clear();
+    }
+    if (preview) {
+        SendMessageW(preview, EM_SETREADONLY, TRUE, 0);
+        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK);
+    }
+    layoutMode = mode;
+    store.setIntSetting(L"editor.layout", mode);
+    if (mode == 3 && preview) {
+        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | ENM_CHANGE);
+    }
+    layoutChildren();
+    if (mode == 0) {
+        previewDirty = true;
+    } else {
+        previewDirty = true;
+        renderPreview();
+    }
+    if (preview) {
+        bool editable = (mode == 3 && hasNote && currentNote.deletedTime == 0 && !wysiwygUnsafe);
+        SendMessageW(preview, EM_SETREADONLY, editable ? FALSE : TRUE, 0);
+        if (mode == 3) {
+            SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | (editable ? ENM_CHANGE : 0));
+            wysiwygLastText = getRichDocText(preview);
+            SendMessageW(preview, EM_SETMODIFY, FALSE, 0);
+            SendMessageW(preview, EM_EMPTYUNDOBUFFER, 0, 0);
+            if (wysiwygUnsafe && hasNote && !distractionFree) showToast(L"WYSIWYG editing is off for this note. Use Editor or Split view.", 4200);
+            if (hasNote) SetFocus(preview);
+        } else if (hasNote) {
+            SetFocus(editor);
+        }
+    }
+    layoutChildren();
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void JopApp::toggleDistractionFree() { setDistractionFree(!distractionFree); }
+
+bool JopApp::dfToolbarActive() const {
+    return distractionFree && dfToolbarVisible && hasNote && currentNote.deletedTime == 0;
+}
+
+void JopApp::toggleDistractionFreeToolbar() {
+    if (!distractionFree || !hasNote || currentNote.deletedTime > 0) return;
+    dfToolbarVisible = !dfToolbarVisible;
+    layoutChildren();
+    InvalidateRect(hwnd, nullptr, TRUE);
+}
+
+void JopApp::setDistractionFree(bool on) {
+    if (!hwnd || distractionFree == on) return;
+    dfToolbarVisible = false;
+    if (on) {
+        if (dirty && hasNote) commitEditor(false);
+        savedPlacement.length = sizeof(savedPlacement);
+        hasSavedPlacement = GetWindowPlacement(hwnd, &savedPlacement) != FALSE;
+        distractionFree = true;
+        SetMenu(hwnd, nullptr);
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style &= ~(LONG_PTR)WS_OVERLAPPEDWINDOW;
+        style |= WS_POPUP | WS_CLIPCHILDREN;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        RECT wa = {};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+        SetWindowPos(hwnd, HWND_TOP, wa.left, wa.top, wa.right - wa.left, wa.bottom - wa.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        layoutChildren();
+        if (hasNote && layoutMode != 0) renderPreview();
+        InvalidateRect(hwnd, nullptr, TRUE);
+        if (hasNote) {
+            if (layoutMode == 3) SetFocus(preview);
+            else SetFocus(editor);
+        }
+    } else {
+        distractionFree = false;
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style &= ~(LONG_PTR)WS_POPUP;
+        style |= WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        if (HMENU menu = buildMainMenu()) SetMenu(hwnd, menu);
+        DrawMenuBar(hwnd);
+        if (hasSavedPlacement) {
+            savedPlacement.length = sizeof(savedPlacement);
+            SetWindowPlacement(hwnd, &savedPlacement);
+            hasSavedPlacement = false;
+        } else {
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        }
+        layoutChildren();
+        InvalidateRect(hwnd, nullptr, TRUE);
+        if (hasNote) {
+            if (layoutMode == 3) SetFocus(preview);
+            else SetFocus(editor);
+        }
+    }
 }
 
 bool JopApp::backupNow(std::wstring* err) {
@@ -1143,25 +1647,61 @@ void JopApp::paint(HDC hdc) {
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(PixelOffsetModeHalf);
         g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-        g.Clear(GC(CL_WHITE));
+        if (distractionFree) {
+            COLORREF bg = distractionFreeBackground();
+            g.Clear(Color(255, GetRValue(bg), GetGValue(bg), GetBValue(bg)));
+        } else {
+            g.Clear(GC(CL_WHITE));
+        }
         Layout L = getLayout();
-        // Content background and separators.
-        SolidBrush sidebarBrush(GC(CL_SIDEBAR));
-        SolidBrush borderBrush(GC(CL_BORDER));
-        Pen borderPen(GC(CL_BORDER), 1.0f);
-        g.FillRectangle(&sidebarBrush, 0, L.contentTop, L.sidebarW, L.contentBottom - L.contentTop);
-        g.FillRectangle(&borderBrush, L.sidebarW - 1, L.contentTop, 1, L.contentBottom - L.contentTop);
-        g.FillRectangle(&sidebarBrush, L.status.left, L.status.top, w, L.status.bottom - L.status.top);
-        g.DrawLine(&borderPen, 0.0f, (float)L.status.top + 0.5f, (float)w, (float)L.status.top + 0.5f);
-        // Right border of the note list.
-        g.FillRectangle(&borderBrush, L.sidebarW + L.listW - 1, L.contentTop, 1, L.contentBottom - L.contentTop);
+        if (distractionFree) {
+            SolidBrush pageBrush(GC(CL_WHITE));
+            g.FillRectangle(&pageBrush, (float)L.editArea.left, (float)L.editArea.top,
+                (float)(L.editArea.right - L.editArea.left), (float)(L.editArea.bottom - L.editArea.top));
+            paintDfToolbar(g, L);
+        } else {
+            // Content background and separators.
+            SolidBrush sidebarBrush(GC(CL_SIDEBAR));
+            SolidBrush borderBrush(GC(CL_BORDER));
+            Pen borderPen(GC(CL_BORDER), 1.0f);
+            g.FillRectangle(&sidebarBrush, 0, L.contentTop, L.sidebarW, L.contentBottom - L.contentTop);
+            g.FillRectangle(&borderBrush, L.sidebarW - 1, L.contentTop, 1, L.contentBottom - L.contentTop);
+            g.FillRectangle(&sidebarBrush, L.status.left, L.status.top, w, L.status.bottom - L.status.top);
+            g.DrawLine(&borderPen, 0.0f, (float)L.status.top + 0.5f, (float)w, (float)L.status.top + 0.5f);
+            // Right border of the note list.
+            g.FillRectangle(&borderBrush, L.sidebarW + L.listW - 1, L.contentTop, 1, L.contentBottom - L.contentTop);
+            // Small grips show that the left panels can be dragged wider.
+            SolidBrush grip(GC(CL_FAINT));
+            auto gripDots = [&](int x) {
+                int cy = (L.contentTop + L.contentBottom) / 2;
+                for (int i = -3; i <= 3; ++i) g.FillRectangle(&grip, x - 1, cy + i * 4 - 1, 2, 2);
+            };
+            if (!L.sidebarCollapsed) gripDots(L.sidebarW - 1);
+            if (!L.listCollapsed) gripDots(L.sidebarW + L.listW - 1);
 
-        paintTopbar(g, L);
-        paintListHeader(g, L);
-        paintNoteHeader(g, L);
-        paintToolbar(g, L);
-        if (!hasNote) paintEmpty(g, L);
-        else if (layoutMode == 1) {
+            paintTopbar(g, L);
+            paintListHeader(g, L);
+            paintNoteHeader(g, L);
+            paintToolbar(g, L);
+        }
+        if (L.wysiwygBanner.right > L.wysiwygBanner.left) {
+            float bx = (float)L.wysiwygBanner.left, by = (float)L.wysiwygBanner.top;
+            float bw = (float)(L.wysiwygBanner.right - L.wysiwygBanner.left);
+            float bh = (float)(L.wysiwygBanner.bottom - L.wysiwygBanner.top);
+            Color warnBgColor = g_darkMode ? Color(255, 92, 66, 20) : Color(255, 255, 243, 205);
+            Color warnLineColor = g_darkMode ? Color(255, 180, 120, 30) : Color(255, 235, 196, 120);
+            Color warnTextColor = g_darkMode ? Color(255, 253, 230, 138) : Color(255, 122, 79, 0);
+            SolidBrush warnBg(warnBgColor);
+            Pen warnLine(warnLineColor, 1.0f);
+            g.FillRectangle(&warnBg, bx, by, bw, bh);
+            g.DrawLine(&warnLine, bx, by + bh - 0.5f, bx + bw, by + bh - 0.5f);
+            std::wstring reason = wysiwygUnsafeReason.empty() ? L"complex Markdown" : wysiwygUnsafeReason;
+            std::wstring msg = L"WYSIWYG editing is off: this note has " + reason + L".\nUse Editor (Ctrl+1) or Split (Ctrl+2) to edit this note.";
+            txt(g, msg, fSmall, RectF(bx + 14.0f, by + 2.0f, bw - 28.0f, bh - 4.0f), warnTextColor, 0, true, true, true, 2);
+        }
+        if (!hasNote) {
+            if (!distractionFree) paintEmpty(g, L);
+        } else if (layoutMode == 1) {
             // Splitter line and grip.
             int sx = (L.splitter.left + L.splitter.right) / 2;
             Pen splitPen(GC(CL_BORDER), 1.0f);
@@ -1169,8 +1709,10 @@ void JopApp::paint(HDC hdc) {
             g.DrawLine(&splitPen, (float)sx, (float)L.splitter.top + 6, (float)sx, (float)L.splitter.bottom - 6);
             g.FillRectangle(&splitBrush, sx - 1, L.splitter.top + (L.splitter.bottom - L.splitter.top) / 2 - 14, 2, 28);
         }
-        paintStatus(g, L);
-        if (!toast.empty() && util::nowMs() < toastUntil) paintToast(g, L);
+        if (!distractionFree) {
+            paintStatus(g, L);
+            if (!toast.empty() && util::nowMs() < toastUntil) paintToast(g, L);
+        }
     }
     BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
     SelectObject(mem, old);
@@ -1495,7 +2037,7 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
                     iconChevron(g, (float)base + 7.0f, (float)y + 15.0f, 3.4f, exp, muted);
                 }
                 RectF ib((float)base + 16.0f, (float)y + 8.0f, 16.0f, 15.0f);
-                iconNotebook(g, ib, selected ? GC(CL_ACCENT) : Color(255, 96, 125, 170), true);
+                iconNotebook(g, ib, selected ? GC(CL_ACCENT) : (g_darkMode ? Color(255, 120, 150, 190) : Color(255, 96, 125, 170)), true);
                 txt(g, it.title, selected ? fBodyBold : fBody, RectF((float)base + 38.0f, (float)y, (float)w - (base + 76), (float)it.h), fg, 0, true, true);
             } else if (it.kind == SideItem::TagItem) {
                 txt(g, L"#", fBodyBold, RectF(13.0f, (float)y, 16.0f, (float)it.h), muted, 1, false, true);
@@ -1516,12 +2058,12 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
         int contentH = sidebarContentHeight();
         if (contentH > vh) {
             float trackY = 6.0f, trackH = (float)vh - 12.0f;
-            SolidBrush trackBrush(Color(255, 230, 233, 238));
+            SolidBrush trackBrush(g_darkMode ? Color(255, 52, 57, 66) : Color(255, 230, 233, 238));
             g.FillRectangle(&trackBrush, (float)w - 7.0f, trackY, 3.0f, trackH);
             float thumbH = std::max(24.0f, trackH * (float)vh / (float)contentH);
             float maxScroll = (float)std::max(1, contentH - vh);
             float thumbY = trackY + (trackH - thumbH) * (float)sidebarScroll / maxScroll;
-            fillRound(g, RectF((float)w - 8.0f, thumbY, 5.0f, thumbH), 2.5f, Color(255, 148, 163, 184));
+            fillRound(g, RectF((float)w - 8.0f, thumbY, 5.0f, thumbH), 2.5f, GC(CL_FAINT));
         }
         // Collapse sidebar button in the header corner.
         RECT tb = { w - 36, 4, w - 8, 34 };
@@ -1715,12 +2257,13 @@ void JopApp::paintNoteRow(HWND h, const DRAWITEMSTRUCT* dis) {
     txt(g, title, fNoteTitle, RectF(titleX, r.Y + 9.0f, right - titleX - 16.0f, 22.0f), titleCol, 0, true, true);
 
     std::wstring ex = n.body.empty() ? L"No additional text" : md::excerpt(n.body, 240);
-    Color exCol = selected ? Color(255, 71, 93, 122) : GC(CL_MUTED);
+    Color selSub = g_darkMode ? Color(255, 203, 213, 225) : Color(255, 71, 93, 122);
+    Color exCol = selected ? selSub : GC(CL_MUTED);
     txt(g, ex, fSmall, RectF(x, r.Y + 32.0f, right - x, 34.0f), exCol, 0, true, false, true, 2);
 
     // Bottom row: time, tags, favorite star.
     std::wstring when = util::relativeTime(n.deletedTime > 0 ? n.deletedTime : n.updated).c_str();
-    txt(g, when, fTiny, RectF(x, r.Y + 72.0f, 86.0f, 16.0f), selected ? Color(255, 71, 93, 122) : GC(CL_FAINT), 0, true, true);
+    txt(g, when, fTiny, RectF(x, r.Y + 72.0f, 86.0f, 16.0f), selected ? selSub : GC(CL_FAINT), 0, true, true);
     auto tagsFor = store.tagsForNote(n.id);
     float tagX = x + 90.0f;
     for (size_t i = 0; i < tagsFor.size() && i < 2; ++i) {
@@ -1841,52 +2384,101 @@ void JopApp::paintNoteHeader(Graphics& g, const Layout& L) {
     g.DrawLine(&headerSep, (float)L.editorX, (float)(L.toolbar.top - 0.5f), (float)(L.editorX + L.paneW), (float)(L.toolbar.top - 0.5f));
 }
 
-void JopApp::paintToolbar(Graphics& g, const Layout& L) {
-    if (!hasNote) return;
-    bool trashed = currentNote.deletedTime > 0;
-    int y = L.toolbar.top + 7;
-    int btn = 28, gap = 1;
-    int x = L.editorX + 16;
-    int count = 11;
+void JopApp::paintFormatIcons(Graphics& g, int x, int y, int count, bool enabled) {
     for (int i = 0; i < count; ++i) {
-        RECT r = { x + i * (btn + gap), y, x + i * (btn + gap) + btn, y + btn };
-        bool hov = !trashed && PtInRect(&r, mouse) != FALSE;
-        if (hov) fillRound(g, RectF((float)r.left, (float)r.top, (float)btn, (float)btn), 6.0f, GC(CL_HOVER));
-        Color c = trashed ? GC(CL_FAINT, 150) : GC(hov ? CL_ACCENT_DARK : CL_TEXT);
-        float cx = (float)r.left + btn / 2.0f, cy = (float)r.top + btn / 2.0f;
+        RECT r = formatIconRect(x, y, i);
+        bool hov = enabled && PtInRect(&r, mouse) != FALSE;
+        if (hov) fillRound(g, RectF((float)r.left, (float)r.top, (float)FMT_BTN, (float)FMT_BTN), 6.0f, GC(CL_HOVER));
+        Color c = !enabled ? GC(CL_FAINT, 150) : GC(hov ? CL_ACCENT_DARK : CL_TEXT);
+        float cx = (float)r.left + FMT_BTN / 2.0f, cy = (float)r.top + FMT_BTN / 2.0f;
         switch (i) {
-            case 0: txt(g, L"B", fBodyBold, RectF((float)r.left, (float)r.top, (float)btn, (float)btn), c, 1, false, true); break;
-            case 1: txt(g, L"I", fItalic, RectF((float)r.left, (float)r.top, (float)btn, (float)btn), c, 1, false, true); break;
+            case 0: txt(g, L"B", fBodyBold, RectF((float)r.left, (float)r.top, (float)FMT_BTN, (float)FMT_BTN), c, 1, false, true); break;
+            case 1: txt(g, L"I", fItalic, RectF((float)r.left, (float)r.top, (float)FMT_BTN, (float)FMT_BTN), c, 1, false, true); break;
             case 2: {
-                txt(g, L"S", fBodyBold, RectF((float)r.left, (float)r.top - 1.0f, (float)btn, (float)btn), c, 1, false, true);
+                txt(g, L"S", fBodyBold, RectF((float)r.left, (float)r.top - 1.0f, (float)FMT_BTN, (float)FMT_BTN), c, 1, false, true);
                 Pen strikePen(c, 1.4f);
                 g.DrawLine(&strikePen, cx - 5.0f, cy + 1.0f, cx + 5.0f, cy + 1.0f);
                 break;
             }
-            case 3: txt(g, L"</>", fMono, RectF((float)r.left, (float)r.top, (float)btn, (float)btn), c, 1, false, true); break;
-            case 4: txt(g, L"\u201C", fQuote, RectF((float)r.left + 1.0f, (float)r.top - 6.0f, (float)btn, (float)btn), c, 1, false, true); break;
-            case 5: iconBulletList(g, cx, cy, c); break;
-            case 6: iconNumberList(g, cx + 1.0f, cy, c, fTiny); break;
-            case 7: iconCheckSquare(g, cx - 7.5f, cy - 7.5f, 15.0f, false, true, CL_ACCENT, CL_MUTED); break;
-            case 8: iconLink(g, cx, cy, c); break;
-            case 9: iconPaperclip(g, cx, cy, c); break;
-            case 10: iconStar(g, cx, cy, 7.2f, c, false); break;
+            case 3: txt(g, L"</>", fMono, RectF((float)r.left, (float)r.top, (float)FMT_BTN, (float)FMT_BTN), c, 1, false, true); break;
+            case 4: {
+                Pen bp(c, 1.3f);
+                g.DrawRectangle(&bp, cx - 9.0f, cy - 8.0f, 18.0f, 16.0f);
+                Pen lp(c, 1.2f);
+                g.DrawLine(&lp, cx - 5.0f, cy - 3.0f, cx + 5.0f, cy - 3.0f);
+                g.DrawLine(&lp, cx - 5.0f, cy + 1.0f, cx + 2.0f, cy + 1.0f);
+                g.DrawLine(&lp, cx - 5.0f, cy + 5.0f, cx + 5.0f, cy + 5.0f);
+                break;
+            }
+            case 5: txt(g, L"\u201C", fQuote, RectF((float)r.left + 1.0f, (float)r.top - 6.0f, (float)FMT_BTN, (float)FMT_BTN), c, 1, false, true); break;
+            case 6: iconBulletList(g, cx, cy, c); break;
+            case 7: iconNumberList(g, cx + 1.0f, cy, c, fTiny); break;
+            case 8: iconCheckSquare(g, cx - 7.5f, cy - 7.5f, 15.0f, false, true, CL_ACCENT, CL_MUTED); break;
+            case 9: iconLink(g, cx, cy, c); break;
+            case 10: iconPaperclip(g, cx, cy, c); break;
+            case 11: iconStar(g, cx, cy, 7.2f, c, false); break;
         }
     }
+}
+
+void JopApp::paintDfToolbar(Graphics& g, const Layout& L) {
+    if (!dfToolbarActive() || L.toolbar.right <= L.toolbar.left) return;
+    RECT bar = dfToolbarBarRect(L);
+    RectF barF((float)bar.left, (float)bar.top, (float)(bar.right - bar.left), (float)(bar.bottom - bar.top));
+    fillRound(g, barF, 8.0f, GC(CL_SIDEBAR));
+    strokeRound(g, barF, 8.0f, GC(CL_BORDER), 1.0f);
+    paintFormatIcons(g, bar.left + DF_BAR_PAD, bar.top + (DF_BAR_H - FMT_BTN) / 2, DF_FMT_COUNT, true);
+}
+
+bool JopApp::handleFormatBarClick(int x, int y) {
+    if (!hasNote || currentNote.deletedTime > 0) return false;
+    Layout L = getLayout();
+    if (L.toolbar.right <= L.toolbar.left) return false;
+    POINT pt = { x, y };
+    int bx, by, count;
+    if (distractionFree) {
+        if (!dfToolbarActive()) return false;
+        RECT bar = dfToolbarBarRect(L);
+        if (!PtInRect(&bar, pt)) return false;
+        bx = bar.left + DF_BAR_PAD;
+        by = bar.top + (DF_BAR_H - FMT_BTN) / 2;
+        count = DF_FMT_COUNT;
+    } else {
+        bx = L.editorX + 16;
+        by = L.toolbar.top + 7;
+        count = 12;
+    }
+    static const int cmds[12] = { CMD_FORMAT_BOLD, CMD_FORMAT_ITALIC, CMD_FORMAT_STRIKE, CMD_FORMAT_CODE, CMD_FORMAT_CODE_BLOCK,
+                                  CMD_FORMAT_QUOTE, CMD_FORMAT_BULLETS, CMD_FORMAT_NUMBERS, CMD_FORMAT_TODO, CMD_FORMAT_LINK, CMD_ATTACH_FILE, CMD_TOGGLE_FAVORITE };
+    for (int i = 0; i < count; ++i) {
+        RECT r = formatIconRect(bx, by, i);
+        if (PtInRect(&r, pt)) { executeCommand(cmds[i]); return true; }
+    }
+    return distractionFree;
+}
+
+void JopApp::paintToolbar(Graphics& g, const Layout& L) {
+    if (!hasNote) return;
+    bool trashed = currentNote.deletedTime > 0;
+    int y = L.toolbar.top + 7;
+    int x = L.editorX + 16;
+    int count = 12;
+    paintFormatIcons(g, x, y, count, !trashed);
     // Segmented layout switch on the right.
-    int segW = 54, segH = 28;
+    int segW = 56, segH = 28;
     int segX = L.editorX + L.paneW - 16 - segW * 3;
     int segY = y;
-    if (segX > x + count * (btn + gap) + 8) {
+    if (segX > x + count * (FMT_BTN + FMT_GAP) + 8) {
         fillRound(g, RectF((float)segX, (float)segY, (float)(segW * 3), (float)segH), 7.0f, GC(CL_INPUT));
-        const wchar_t* labels[3] = { L"Editor", L"Split", L"Viewer" };
+        const wchar_t* labels[3] = { L"Editor", L"Split", L"WYSIWYG" };
+        static const int modes[3] = { 0, 1, 3 };
         for (int i = 0; i < 3; ++i) {
             RECT r = { segX + i * segW, segY, segX + (i + 1) * segW, segY + segH };
-            bool active = layoutMode == i;
+            bool active = layoutMode == modes[i];
             bool hov = PtInRect(&r, mouse) != FALSE;
-            if (active) fillRound(g, RectF((float)r.left + 2.0f, (float)r.top + 2.0f, (float)segW - 4.0f, (float)segH - 4.0f), 5.5f, Color(255, 255, 255));
+            if (active) fillRound(g, RectF((float)r.left + 2.0f, (float)r.top + 2.0f, (float)segW - 4.0f, (float)segH - 4.0f), 5.5f, g_darkMode ? Color(255, 52, 58, 70) : Color(255, 255, 255));
             else if (hov) fillRound(g, RectF((float)r.left + 2.0f, (float)r.top + 2.0f, (float)segW - 4.0f, (float)segH - 4.0f), 5.5f, GC(CL_HOVER));
-            txt(g, labels[i], active ? fSmallBold : fSmall, RectF((float)r.left, (float)r.top, (float)segW, (float)segH), active ? GC(CL_ACCENT_DARK) : GC(CL_MUTED), 1, true, true);
+            txt(g, labels[i], fTiny, RectF((float)r.left, (float)r.top, (float)segW, (float)segH), active ? GC(CL_ACCENT_DARK) : GC(CL_MUTED), 1, true, true);
         }
     }
 }
@@ -2029,6 +2621,12 @@ void JopApp::clearSelectedNote() {
     dirty = false;
     previewDirty = true;
     previewLinks.clear();
+    wysiwygLineBreaks.clear();
+    wysiwygBreaksRemoved = 0;
+    wysiwygLossWarned = false;
+
+    wysiwygUnsafe = false;
+    wysiwygUnsafeReason.clear();
     if (titleEdit) SetWindowTextW(titleEdit, L"");
     if (editor) SetWindowTextW(editor, L"");
     loading = false;
@@ -2095,21 +2693,545 @@ std::vector<PreviewLink> applyPreviewLinks(HWND hwnd, const std::vector<md::RtfL
     return ranges;
 }
 
+static bool isMonoFace(const wchar_t* face) {
+    return _wcsicmp(face, L"Courier New") == 0 || _wcsicmp(face, L"Consolas") == 0 || _wcsicmp(face, L"Lucida Console") == 0;
+}
+
+static int countInlineLineBreaks(std::wstring s) {
+    while (!s.empty() && (s.back() == L'\n' || s.back() == L'\r')) s.pop_back();
+    int n = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] != L'\n') continue;
+        if ((i > 0 && s[i - 1] == L'\n') || (i + 1 < s.size() && s[i + 1] == L'\n')) continue;
+        ++n;
+    }
+    return n;
+}
+
+static std::wstring detectWysiwygUnsafeFeatures(const std::wstring& markdown) {
+    std::vector<std::wstring> feats;
+    auto add = [&](const wchar_t* s) {
+        for (const auto& f : feats) if (f == s) return;
+        feats.push_back(s);
+    };
+    auto lines = util::split(normalizeLf(markdown), L'\n', true);
+    auto isSimpleBrTag = [](const std::wstring& t) {
+        size_t gt = t.find(L'>');
+        if (gt == std::wstring::npos || gt < 3) return false;
+        if (t[0] != L'<' || towlower(t[1]) != L'b' || towlower(t[2]) != L'r') return false;
+        for (size_t k = 3; k < gt; ++k) {
+            if (t[k] != L' ' && t[k] != L'/') return false;
+        }
+        return true;
+    };
+    bool inFence = false;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::wstring line = lines[i];
+        std::wstring tr = util::trim(line);
+        if (util::startsWith(tr, L"```") || util::startsWith(tr, L"~~~")) {
+            std::wstring rest = util::trim(tr.substr(3));
+            if (!inFence) {
+                inFence = true;
+                if (!rest.empty()) add(L"code block languages");
+            } else {
+                inFence = false;
+            }
+            continue;
+        }
+        if (inFence || tr.empty()) continue;
+        if (tr.find(L'|') != std::wstring::npos) {
+            bool likely = tr.front() == L'|' || tr.back() == L'|';
+            if (i + 1 < lines.size()) {
+                std::wstring next = util::trim(lines[i + 1]);
+                if (next.find(L'|') != std::wstring::npos && next.find(L"---") != std::wstring::npos) likely = true;
+            }
+            if (likely) add(L"tables");
+        }
+        wchar_t c0 = tr[0];
+        if (c0 == L'-' || c0 == L'*' || c0 == L'_') {
+            bool all = true;
+            int cnt = 0;
+            for (wchar_t c : tr) {
+                if (c == c0) ++cnt;
+                else if (c != L' ' && c != L'\t') { all = false; break; }
+            }
+            if (all && cnt >= 3) add(L"horizontal rules");
+        }
+        size_t lead = line.find_first_not_of(L" \t");
+        if (lead != std::wstring::npos && lead >= 2 && lead < line.size()) {
+            wchar_t lc = line[lead];
+            bool marker = (lc == L'-' || lc == L'*' || lc == L'+');
+            if (!marker && lc >= L'0' && lc <= L'9') {
+                size_t d = lead;
+                while (d < line.size() && line[d] >= L'0' && line[d] <= L'9') ++d;
+                marker = (d < line.size() && line[d] == L'.');
+            }
+            if (marker) add(L"nested lists");
+        }
+        if (line.find(L"![") != std::wstring::npos || tr.find(L"<img") != std::wstring::npos) add(L"images");
+        if (tr[0] == L'<' && tr.find(L'>') != std::wstring::npos && !isSimpleBrTag(tr)) add(L"HTML blocks");
+        if (tr.size() >= 6 && tr[0] == L'#') {
+            size_t h = 0;
+            while (h < tr.size() && tr[h] == L'#') ++h;
+            if (h >= 5 && h < tr.size() && tr[h] == L' ') add(L"level 5-6 headings");
+        }
+        if (tr.find(L"$$") != std::wstring::npos || tr.find(L"\\[") != std::wstring::npos) add(L"math");
+        if (tr.size() > 2 && tr[0] == L'[' && tr.find(L"]:") != std::wstring::npos) add(L"reference links");
+        if (tr.find(L"[^") != std::wstring::npos) add(L"footnotes");
+    }
+    if (feats.empty()) return L"complex Markdown";
+    std::wstring out;
+    for (size_t i = 0; i < feats.size() && i < 3; ++i) {
+        if (i) out += L", ";
+        out += feats[i];
+    }
+    if (feats.size() > 3) out += L" and other blocks";
+    return out;
+}
+
+std::wstring JopApp::richTextToMarkdown() {
+    if (!preview) return L"";
+    CHARRANGE savedSel = {};
+    SendMessageW(preview, EM_EXGETSEL, 0, (LPARAM)&savedSel);
+    std::wstring text = getRichDocText(preview);
+    if (text.empty()) {
+        SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&savedSel);
+        return L"";
+    }
+    int baseY = previewFontSize * 20;
+    auto cfAt = [&](int cp, CHARFORMAT2W& cf) {
+        CHARRANGE cr = { cp, cp + 1 };
+        SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&cr);
+        cf = CHARFORMAT2W();
+        cf.cbSize = sizeof(cf);
+        SendMessageW(preview, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+    };
+    auto pfAt = [&](int cp, PARAFORMAT2& pf) {
+        CHARRANGE cr = { cp, cp + 1 };
+        SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&cr);
+        pf = PARAFORMAT2();
+        pf.cbSize = sizeof(pf);
+        SendMessageW(preview, EM_GETPARAFORMAT, 0, (LPARAM)&pf);
+    };
+    auto escapeMd = [](const std::wstring& in) {
+        std::wstring out;
+        out.reserve(in.size() + 8);
+        for (wchar_t c : in) {
+            if (c == L'\\' || c == L'*' || c == L'_' || c == L'`' || c == L'[' || c == L']' || c == L'~' || c == L'#')
+                out += L'\\';
+            out += c;
+        }
+        return out;
+    };
+    auto linkTargetAt = [&](int cp) {
+        for (const auto& l : previewLinks) {
+            if (cp >= l.cpMin && cp < l.cpMax) return l.target;
+        }
+        return std::wstring();
+    };
+    auto breakKindAt = [&](int cp) {
+        auto it = std::lower_bound(wysiwygLineBreaks.begin(), wysiwygLineBreaks.end(), (long)cp,
+            [](const WysiwygLineBreak& a, long v) { return a.pos < v; });
+        if (it != wysiwygLineBreaks.end() && it->pos == cp) return it->kind;
+        return 0;
+    };
+
+    std::wstring out;
+    bool inCode = false;
+    int prevKind = -1;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t cr = text.find(L'\r', pos);
+        size_t end = cr == std::wstring::npos ? text.size() : cr;
+        std::wstring line = text.substr(pos, end - pos);
+        int paraStart = (int)pos;
+        int len = (int)line.size();
+        pos = cr == std::wstring::npos ? text.size() + 1 : cr + 1;
+        size_t te = line.size();
+        while (te > 0 && (line[te - 1] == L' ' || line[te - 1] == L'\t')) --te;
+        if (te == 0) continue;
+
+        PARAFORMAT2 pf = {};
+        pfAt(paraStart, pf);
+        int first = 0;
+        while (first < len && (line[first] == L' ' || line[first] == L'\t')) ++first;
+        if (first >= len) continue;
+        CHARFORMAT2W firstCf = {};
+        cfAt(paraStart + first, firstCf);
+
+        bool codeLine = isMonoFace(firstCf.szFaceName) && pf.dxRightIndent >= 40;
+        if (codeLine) {
+            for (int ci = first; ci < len; ++ci) {
+                if (line[ci] == L' ' || line[ci] == L'\t') continue;
+                CHARFORMAT2W ccf = {};
+                cfAt(paraStart + ci, ccf);
+                if (!isMonoFace(ccf.szFaceName)) { codeLine = false; break; }
+            }
+        }
+        if (codeLine) {
+            if (!inCode) {
+                if (!out.empty()) out += L"\n\n";
+                out += L"```\n";
+                inCode = true;
+            }
+            std::wstring raw;
+            for (int ci = 0; ci < len; ++ci) {
+                if (breakKindAt(paraStart + ci)) {
+                    raw += L'\n';
+                    bool markerChar = (wysiwygSoftMarker && line[ci] == wysiwygSoftMarker) || (wysiwygHardMarker && line[ci] == wysiwygHardMarker) || (wysiwygBrMarker && line[ci] == wysiwygBrMarker);
+                    if (markerChar && ci + 1 < len && line[ci + 1] == L' ') ++ci;
+                } else if (ci < (int)te || line[ci] != L' ') {
+                    raw += line[ci];
+                }
+            }
+            for (auto& ch : raw) if (ch == L'\v') ch = L'\n';
+            out += raw;
+            out += L"\n";
+            prevKind = 2;
+            continue;
+        }
+        if (inCode) {
+            out += L"```";
+            inCode = false;
+            prevKind = 2;
+        }
+
+        bool isList = false;
+        std::wstring listPrefix;
+        int contentStart = 0;
+        int depth = std::max(1, (int)(pf.dxStartIndent / 340));
+        std::wstring indent((size_t)std::max(0, depth - 1) * 2, L' ');
+        if (line[0] == 0x2022 || line[0] == 0x00B7) {
+            isList = true;
+            contentStart = 1;
+            while (contentStart < len && (line[contentStart] == L' ' || line[contentStart] == L'\t')) ++contentStart;
+            listPrefix = indent + L"- ";
+        } else if (len >= 3 && line[0] == L'[' && (line[1] == L' ' || line[1] == L'x' || line[1] == L'X') && line[2] == L']') {
+            isList = true;
+            bool checked = (line[1] == L'x' || line[1] == L'X');
+            contentStart = 3;
+            while (contentStart < len && (line[contentStart] == L' ' || line[contentStart] == L'\t')) ++contentStart;
+            listPrefix = indent + (checked ? L"- [x] " : L"- [ ] ");
+        } else {
+            int j = 0;
+            while (j < len && line[j] >= L'0' && line[j] <= L'9') ++j;
+            if (j > 0 && j + 1 < len && line[j] == L'.' && (line[j + 1] == L' ' || line[j + 1] == L'\t')) {
+                isList = true;
+                contentStart = j + 1;
+                while (contentStart < len && (line[contentStart] == L' ' || line[contentStart] == L'\t')) ++contentStart;
+                listPrefix = indent + line.substr(0, (size_t)j + 1) + L" ";
+            }
+        }
+
+        int quoteDepth = 0;
+        int headingLevel = 0;
+        if (!isList && pf.dxStartIndent >= 250 && (firstCf.dwEffects & CFE_ITALIC)) {
+            quoteDepth = std::max(1, (int)(pf.dxStartIndent / 280));
+        }
+        if (!isList && quoteDepth == 0 && (firstCf.dwEffects & CFE_BOLD)) {
+            int diff = (int)firstCf.yHeight - baseY;
+            if (diff >= 140) headingLevel = 1;
+            else if (diff >= 70) headingLevel = 2;
+            else if (diff >= 30) headingLevel = 3;
+            else if (diff >= 10) headingLevel = 4;
+        }
+
+        struct RunStyle {
+            bool bold = false, italic = false, strike = false, link = false, mono = false;
+            std::wstring target;
+        };
+        std::vector<RunStyle> st((size_t)len);
+        for (int i = contentStart; i < len; ++i) {
+            CHARFORMAT2W cf = {};
+            cfAt(paraStart + i, cf);
+            RunStyle s;
+            s.bold = (cf.dwEffects & CFE_BOLD) != 0;
+            s.italic = (cf.dwEffects & CFE_ITALIC) != 0;
+            s.strike = (cf.dwEffects & CFE_STRIKEOUT) != 0;
+            s.mono = isMonoFace(cf.szFaceName);
+            s.link = (cf.dwEffects & CFE_LINK) != 0;
+            if (s.link) s.target = linkTargetAt(paraStart + i);
+            st[(size_t)i] = s;
+        }
+        bool suppressBold = headingLevel > 0;
+        bool suppressItalic = quoteDepth > 0;
+        std::wstring inlineMd;
+        int i = contentStart;
+        while (i < len) {
+            int brk = breakKindAt(paraStart + i);
+            if (brk) {
+                if (brk == 1) inlineMd += L"\n";
+                else if (brk == 2) inlineMd += L"  \n";
+                else inlineMd += L"<br/>";
+                bool markerChar = (wysiwygSoftMarker && line[i] == wysiwygSoftMarker) || (wysiwygHardMarker && line[i] == wysiwygHardMarker) || (wysiwygBrMarker && line[i] == wysiwygBrMarker);
+                ++i;
+                if (markerChar && i < len && line[i] == L' ') ++i;
+                continue;
+            }
+            RunStyle s = st[(size_t)i];
+            int j = i + 1;
+            while (j < len) {
+                if (breakKindAt(paraStart + j)) break;
+                const RunStyle& t = st[(size_t)j];
+                if (t.bold != s.bold || t.italic != s.italic || t.strike != s.strike || t.mono != s.mono || t.link != s.link || t.target != s.target) break;
+                ++j;
+            }
+            std::wstring chunk = line.substr((size_t)i, (size_t)(j - i));
+            size_t lead = 0, trail = 0;
+            while (lead < chunk.size() && (chunk[lead] == L' ' || chunk[lead] == L'\t')) ++lead;
+            while (trail < chunk.size() - lead && (chunk[chunk.size() - 1 - trail] == L' ' || chunk[chunk.size() - 1 - trail] == L'\t')) ++trail;
+            std::wstring spacesBefore = chunk.substr(0, lead);
+            std::wstring spacesAfter = trail ? chunk.substr(chunk.size() - trail) : L"";
+            std::wstring core = chunk.substr(lead, chunk.size() - lead - trail);
+            if (!core.empty()) {
+                std::wstring piece;
+                if (s.mono) {
+                    if (core.find(L'`') != std::wstring::npos) piece = L"`` " + core + L" ``";
+                    else piece = L"`" + core + L"`";
+                } else {
+                    bool ital = s.italic && !suppressItalic;
+                    piece = escapeMd(core);
+                    if (s.link && !s.target.empty()) piece = L"[" + piece + L"](" + s.target + L")";
+                    std::wstring open, close;
+                    if (s.strike) open += L"~~";
+                    if (s.bold && !suppressBold && ital) open += L"***";
+                    else if (s.bold && !suppressBold) open += L"**";
+                    else if (ital) open += L"*";
+                    if (ital) close = L"*" + close;
+                    if (s.bold && !suppressBold) close = (ital ? L"***" : L"**") + close;
+                    if (s.strike) close += L"~~";
+                    piece = open + piece + close;
+                }
+                inlineMd += spacesBefore + piece + spacesAfter;
+            } else {
+                inlineMd += spacesBefore;
+            }
+            i = j;
+        }
+        std::wstring mdLine;
+        int kind = 0;
+        if (isList) {
+            mdLine = listPrefix + inlineMd;
+            kind = 1;
+        } else if (headingLevel > 0) {
+            mdLine = std::wstring((size_t)headingLevel, L'#') + L" " + inlineMd;
+        } else if (quoteDepth > 0) {
+            for (int q = 0; q < quoteDepth; ++q) mdLine += L"> ";
+            mdLine += inlineMd;
+        } else {
+            mdLine = inlineMd;
+        }
+        for (size_t k = 0; k < mdLine.size(); ++k) {
+            if (mdLine[k] == L'\v') mdLine.replace(k, 1, L"  \n");
+        }
+        if (mdLine.empty()) continue;
+        if (!out.empty()) {
+            if (prevKind == 1 && kind == 1) out += L"\n";
+            else out += L"\n\n";
+        }
+        out += mdLine;
+        prevKind = kind;
+    }
+    if (inCode) out += L"```";
+    SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&savedSel);
+    return out;
+}
+
+void JopApp::handleWysiwygChange() {
+    if (loading || layoutMode != 3 || wysiwygUnsafe || !hasNote || currentNote.deletedTime > 0) return;
+    std::wstring cur = getRichDocText(preview);
+    std::wstring old = wysiwygLastText;
+    size_t oldLen = old.size(), newLen = cur.size();
+    size_t p = 0;
+    while (p < oldLen && p < newLen && old[p] == cur[p]) ++p;
+    size_t s = 0;
+    while (s < oldLen - p && s < newLen - p && old[oldLen - 1 - s] == cur[newLen - 1 - s]) ++s;
+    long oldTail = (long)(oldLen - s);
+    long delta = (long)newLen - (long)oldLen;
+    for (auto it = wysiwygLineBreaks.begin(); it != wysiwygLineBreaks.end();) {
+        if (it->pos >= oldTail) { it->pos += delta; ++it; }
+        else if (it->pos >= (long)p) { it = wysiwygLineBreaks.erase(it); ++wysiwygBreaksRemoved; }
+        else ++it;
+    }
+    for (auto& l : previewLinks) {
+        if (l.cpMax <= (long)p) continue;
+        if (l.cpMin >= oldTail) { l.cpMin += delta; l.cpMax += delta; continue; }
+        long a0 = l.cpMin, a1 = l.cpMax;
+        long n0 = a0 <= (long)p ? a0 : (a0 >= oldTail ? a0 + delta : (long)p);
+        long n1 = a1 <= (long)p ? a1 : (a1 >= oldTail ? a1 + delta : (long)(newLen - s));
+        if (n1 < n0) n1 = n0;
+        l.cpMin = n0; l.cpMax = n1;
+    }
+    wysiwygLastText = cur;
+    dirty = true;
+    KillTimer(hwnd, TIMER_SAVE);
+    SetTimer(hwnd, TIMER_SAVE, 450, nullptr);
+}
+
 void JopApp::renderPreview() {
     if (!preview || !hasNote) return;
     RECT prc = {};
     GetClientRect(preview, &prc);
     int maxImageW = std::max(120, (int)prc.right - 24);
+    bool isWys = (layoutMode == 3);
+    static const wchar_t kMarkerPool[] = { 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x034F };
+    std::wstring normBody = normalizeLf(currentNote.body);
+    std::vector<wchar_t> avail;
+    for (wchar_t c : kMarkerPool) {
+        if (normBody.find(c) == std::wstring::npos) avail.push_back(c);
+    }
     std::vector<md::RtfLink> links;
-    std::wstring rtf = md::renderRtf(currentNote.body, previewFontSize,
-        [this](const std::wstring& src, int maxW) { return ui::rtfImageForUrl(store, src, maxW); }, maxImageW, &links);
-    if (!previewDirty && rtf == lastRenderedRtf) return;
-    loading = true;
-    bool ok = loadRtf(preview, rtf);
+    std::wstring rtf;
+    bool ok = true;
+    bool markerUnavailable = false;
+    auto renderWith = [&](md::RtfLineMarkers* lm, std::vector<md::RtfLink>* l) {
+        return md::renderRtf(currentNote.body, previewFontSize,
+            [this](const std::wstring& src, int maxW) { return ui::rtfImageForUrl(store, src, maxW); }, maxImageW, l, darkMode, lm);
+    };
+    if (isWys) {
+        bool loaded = false;
+        if (avail.size() >= 3) {
+            for (size_t a = 0; a < avail.size() && !loaded; ++a) {
+                for (size_t b = 0; b < avail.size() && !loaded; ++b) {
+                    if (b == a) continue;
+                    for (size_t c = 0; c < avail.size() && !loaded; ++c) {
+                        if (c == a || c == b) continue;
+                        md::RtfLineMarkers lm;
+                        lm.soft = avail[a];
+                        lm.hard = avail[b];
+                        lm.br = avail[c];
+                        std::vector<md::RtfLink> tryLinks;
+                        std::wstring tryRtf = renderWith(&lm, &tryLinks);
+                        if (!previewDirty && tryRtf == lastRenderedRtf) return;
+                        loading = true;
+                        bool okTry = loadRtf(preview, tryRtf, false);
+                        std::wstring t = getRichDocText(preview);
+                        int softFound = 0, hardFound = 0, brFound = 0;
+                        for (wchar_t ch : t) {
+                            if (ch == lm.soft) ++softFound;
+                            else if (ch == lm.hard) ++hardFound;
+                            else if (ch == lm.br) ++brFound;
+                        }
+                        if (okTry && softFound == lm.softCount && hardFound == lm.hardCount && brFound == lm.brCount) {
+                            rtf = tryRtf;
+                            links = tryLinks;
+                            ok = okTry;
+                            wysiwygSoftMarker = lm.soft;
+                            wysiwygHardMarker = lm.hard;
+                            wysiwygBrMarker = lm.br;
+                            loaded = true;
+                        } else {
+                            loading = false;
+                        }
+                    }
+                }
+            }
+        }
+        if (!loaded) {
+            markerUnavailable = true;
+            wysiwygSoftMarker = 0;
+            wysiwygHardMarker = 0;
+            wysiwygBrMarker = 0;
+            rtf = renderWith(nullptr, &links);
+            loading = true;
+            ok = loadRtf(preview, rtf, true);
+        }
+    } else {
+        rtf = renderWith(nullptr, &links);
+        if (!previewDirty && rtf == lastRenderedRtf) return;
+        loading = true;
+        ok = loadRtf(preview, rtf, true);
+    }
+    wysiwygLineBreaks.clear();
+    wysiwygBreaksRemoved = 0;
+    wysiwygLossWarned = false;
+    if (isWys && !markerUnavailable) {
+        std::wstring t = getRichDocText(preview);
+        std::vector<WysiwygLineBreak> found;
+        for (size_t i = 0; i < t.size(); ++i) {
+            int kind = 0;
+            if (wysiwygSoftMarker && t[i] == wysiwygSoftMarker) kind = 1;
+            else if (wysiwygHardMarker && t[i] == wysiwygHardMarker) kind = 2;
+            else if (wysiwygBrMarker && t[i] == wysiwygBrMarker) kind = 3;
+            if (kind) found.push_back({ (long)i, kind });
+        }
+        std::vector<bool> removed(found.size(), false);
+        for (size_t k = found.size(); k > 0; --k) {
+            CHARRANGE cr = { found[k - 1].pos, found[k - 1].pos + 1 };
+            SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&cr);
+            int before = (int)SendMessageW(preview, WM_GETTEXTLENGTH, 0, 0);
+            SendMessageW(preview, EM_REPLACESEL, FALSE, (LPARAM)L"");
+            int after = (int)SendMessageW(preview, WM_GETTEXTLENGTH, 0, 0);
+            removed[k - 1] = after < before;
+        }
+        long removedBefore = 0;
+        for (size_t k = 0; k < found.size(); ++k) {
+            long pos = found[k].pos - removedBefore;
+            wysiwygLineBreaks.push_back({ pos, found[k].kind });
+            if (removed[k]) ++removedBefore;
+        }
+    }
     previewLinks = applyPreviewLinks(preview, links);
     if (!ok) util::logLine(util::format(L"renderPreview: RTF load failed (rtfLen=%d, chars=%d)", (int)rtf.size(), (int)SendMessageW(preview, WM_GETTEXTLENGTH, 0, 0)));
     lastRenderedRtf = rtf;
     previewDirty = false;
+    if (isWys) {
+        std::wstring rt = richTextToMarkdown();
+        std::wstring orig = normalizeLf(currentNote.body);
+        auto compareForm = [](std::wstring s) {
+            while (!s.empty() && (s.back() == L'\n' || s.back() == L'\r')) s.pop_back();
+            std::wstring out;
+            for (size_t i = 0; i < s.size(); ++i) {
+                wchar_t c = s[i];
+                if (c == L'\r') continue;
+                if (c == L'\n') {
+                    bool prevNl = (i > 0 && s[i - 1] == L'\n');
+                    bool nextNl = (i + 1 < s.size() && s[i + 1] == L'\n');
+                    if (prevNl || nextNl) out += L'\n';
+                    else {
+                        while (!out.empty() && (out.back() == L' ' || out.back() == L'\t')) out.pop_back();
+                        out += L' ';
+                    }
+                } else out += c;
+            }
+            return out;
+        };
+        auto normSimpleBr = [](std::wstring s) {
+            std::wstring r;
+            for (size_t i = 0; i < s.size(); ++i) {
+                if (s[i] == L'<') {
+                    size_t gt = s.find(L'>', i);
+                    if (gt != std::wstring::npos && gt >= i + 3 &&
+                        towlower(s[i + 1]) == L'b' && towlower(s[i + 2]) == L'r') {
+                        bool br = true;
+                        for (size_t k = i + 3; k < gt; ++k) {
+                            if (s[k] != L' ' && s[k] != L'/') { br = false; break; }
+                        }
+                        if (br) {
+                            r += L"<br/>";
+                            i = gt;
+                            continue;
+                        }
+                    }
+                }
+                r += s[i];
+            }
+            return r;
+        };
+        bool same = (compareForm(normSimpleBr(rt)) == compareForm(normSimpleBr(orig)));
+        wysiwygUnsafe = (currentNote.deletedTime == 0) && (markerUnavailable || !same);
+        if (wysiwygUnsafe) wysiwygUnsafeReason = markerUnavailable ? std::wstring(L"line breaks") : detectWysiwygUnsafeFeatures(orig);
+        else wysiwygUnsafeReason.clear();
+        bool canEdit = (currentNote.deletedTime == 0) && !wysiwygUnsafe;
+        SendMessageW(preview, EM_SETREADONLY, canEdit ? FALSE : TRUE, 0);
+        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | (canEdit ? ENM_CHANGE : 0));
+        wysiwygLastText = getRichDocText(preview);
+        SendMessageW(preview, EM_SETMODIFY, FALSE, 0);
+        SendMessageW(preview, EM_EMPTYUNDOBUFFER, 0, 0);
+    } else {
+        wysiwygUnsafe = false;
+        wysiwygUnsafeReason.clear();
+    }
     loading = false;
 }
 
@@ -2130,6 +3252,7 @@ void JopApp::loadNote(const std::wstring& id) {
         std::wstring text = toCrlf(n.body);
         SetWindowTextW(editor, text.c_str());
         SendMessageW(editor, EM_SETREADONLY, n.deletedTime > 0 ? TRUE : FALSE, 0);
+        applyEditorColors();
         SendMessageW(editor, EM_EMPTYUNDOBUFFER, 0, 0);
         SendMessageW(editor, EM_SETMODIFY, FALSE, 0);
         CHARRANGE cr = { 0, 0 };
@@ -2141,6 +3264,11 @@ void JopApp::loadNote(const std::wstring& id) {
     loading = false;
     if (layoutMode != 0) renderPreview();
     else previewDirty = true;
+    if (preview) {
+        bool editable = (layoutMode == 3 && n.deletedTime == 0 && !wysiwygUnsafe);
+        SendMessageW(preview, EM_SETREADONLY, editable ? FALSE : TRUE, 0);
+        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | (editable ? ENM_CHANGE : 0));
+    }
     layoutChildren();
     updateWindowTitle();
     InvalidateRect(hwnd, nullptr, FALSE);
@@ -2150,7 +3278,20 @@ bool JopApp::commitEditor(bool renderNow) {
     if (loading || !hasNote) return false;
     if (currentNote.deletedTime > 0) { dirty = false; return false; }
     std::wstring title = getWindowTextStr(titleEdit);
-    std::wstring body = normalizeLf(getRichText(editor));
+    std::wstring body = (layoutMode == 3)
+        ? (wysiwygUnsafe ? normalizeLf(currentNote.body) : normalizeLf(richTextToMarkdown()))
+        : normalizeLf(getRichText(editor));
+    if (layoutMode == 3 && !wysiwygUnsafe) {
+        int lost = countInlineLineBreaks(normalizeLf(currentNote.body)) - countInlineLineBreaks(body);
+        if (lost > wysiwygBreaksRemoved) {
+            KillTimer(hwnd, TIMER_SAVE);
+            if (renderNow || !wysiwygLossWarned) {
+                showToast(L"Not saved: WYSIWYG would remove a line break. Use Editor or Split view.", 5000);
+                wysiwygLossWarned = true;
+            }
+            return false;
+        }
+    }
     if (title == currentNote.title && body == currentNote.body) {
         if (dirty) dirty = false;
         if (renderNow && previewDirty) renderPreview();
@@ -2165,6 +3306,13 @@ bool JopApp::commitEditor(bool renderNow) {
     }
     dirty = false;
     updateNoteListItem();
+    if (layoutMode == 3) {
+        previewDirty = false;
+        updateWindowTitle();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
+        return true;
+    }
     if (bodyChanged) previewDirty = true;
     if (renderNow || layoutMode != 0) renderPreview();
     updateWindowTitle();
@@ -2511,7 +3659,7 @@ HMENU JopApp::buildMainMenu() const {
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     addMenuItem(file, CMD_PRINT, L"Print...\tCtrl+Shift+P");
     addMenuItem(file, CMD_SYNC, L"Synchronise now\tCtrl+Shift+S");
-    addMenuItem(file, CMD_SETTINGS, L"Settings...");
+    addMenuItem(file, CMD_SETTINGS, L"Settings...\tCtrl+,");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     HMENU prof = CreatePopupMenu();
     auto profs = listProfiles(profileRoot);
@@ -2523,37 +3671,55 @@ HMENU JopApp::buildMainMenu() const {
     addMenuItem(prof, CMD_PROFILE_NEW, L"New profile...");
     AppendMenuW(file, MF_POPUP, (UINT_PTR)prof, L"Profile");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(file, CMD_EXIT, L"Exit");
+    addMenuItem(file, CMD_EXIT, L"Exit\tCtrl+Q");
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)file, L"&File");
 
     HMENU edit = CreatePopupMenu();
     addMenuItem(edit, CMD_FORMAT_BOLD, L"Bold\tCtrl+B");
     addMenuItem(edit, CMD_FORMAT_ITALIC, L"Italic\tCtrl+I");
-    addMenuItem(edit, CMD_FORMAT_STRIKE, L"Strikethrough");
-    addMenuItem(edit, CMD_FORMAT_CODE, L"Inline code");
-    addMenuItem(edit, CMD_FORMAT_QUOTE, L"Quote");
-    addMenuItem(edit, CMD_FORMAT_BULLETS, L"Bulleted list");
-    addMenuItem(edit, CMD_FORMAT_NUMBERS, L"Numbered list");
-    addMenuItem(edit, CMD_FORMAT_TODO, L"To-do checkbox");
+    addMenuItem(edit, CMD_FORMAT_STRIKE, L"Strikethrough\tCtrl+Shift+X");
+    addMenuItem(edit, CMD_FORMAT_CODE, L"Inline code snippet\tCtrl+Shift+C");
+    addMenuItem(edit, CMD_FORMAT_CODE_BLOCK, L"Code block");
+    addMenuItem(edit, CMD_FORMAT_QUOTE, L"Quote\tCtrl+Shift+Q");
+    addMenuItem(edit, CMD_FORMAT_BULLETS, L"Bulleted list\tCtrl+Shift+U");
+    addMenuItem(edit, CMD_FORMAT_NUMBERS, L"Numbered list\tCtrl+Shift+O");
+    addMenuItem(edit, CMD_FORMAT_TODO, L"To-do checkbox\tCtrl+Shift+T");
     addMenuItem(edit, CMD_FORMAT_LINK, L"Link\tCtrl+K");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(edit, CMD_ATTACH_FILE, L"Attach file...");
+    addMenuItem(edit, CMD_ATTACH_FILE, L"Attach file...\tCtrl+Shift+A");
+    addMenuItem(edit, CMD_DUPLICATE_NOTE, L"Duplicate note\tCtrl+Shift+D");
+    addMenuItem(edit, CMD_TOGGLE_FAVORITE, L"Favorite note\tCtrl+Shift+F");
+    addMenuItem(edit, CMD_TOGGLE_TODO, L"To-do note\tCtrl+Shift+G");
+    addMenuItem(edit, CMD_HISTORY, L"Note history...\tCtrl+Shift+H");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
     addMenuItem(edit, CMD_RECORD_AUDIO, L"Record audio note...");
     addMenuItem(edit, CMD_OCR_NOTE, L"OCR images in note");
-    addMenuItem(edit, CMD_NOTE_PROPERTIES, L"Note properties...");
+    addMenuItem(edit, CMD_NOTE_PROPERTIES, L"Note properties...\tCtrl+Shift+I");
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)edit, L"&Edit");
 
     HMENU viewM = CreatePopupMenu();
-    AppendMenuW(viewM, MF_STRING | (layoutMode == 0 ? MF_CHECKED : 0), CMD_LAYOUT_EDITOR, L"Editor only");
-    AppendMenuW(viewM, MF_STRING | (layoutMode == 1 ? MF_CHECKED : 0), CMD_LAYOUT_SPLIT, L"Split");
-    AppendMenuW(viewM, MF_STRING | (layoutMode == 2 ? MF_CHECKED : 0), CMD_LAYOUT_VIEWER, L"Viewer only");
+    AppendMenuW(viewM, MF_STRING | (layoutMode == 0 ? MF_CHECKED : 0), CMD_LAYOUT_EDITOR, L"Editor only\tCtrl+1");
+    AppendMenuW(viewM, MF_STRING | (layoutMode == 1 ? MF_CHECKED : 0), CMD_LAYOUT_SPLIT, L"Split\tCtrl+2");
+    AppendMenuW(viewM, MF_STRING | (layoutMode == 3 ? MF_CHECKED : 0), CMD_LAYOUT_WYSIWYG, L"WYSIWYG\tCtrl+4");
+    AppendMenuW(viewM, MF_STRING | (distractionFree ? MF_CHECKED : 0), CMD_DISTRACTION_FREE, L"Distraction-free mode\tF11");
+    AppendMenuW(viewM, MF_STRING | (darkMode ? MF_CHECKED : 0), CMD_TOGGLE_DARK_MODE, L"Dark mode\tCtrl+Shift+M");
+    HMENU dfColorMenu = CreatePopupMenu();
+    for (int i = 0; i < kDfColorCount; ++i) {
+        AppendMenuW(dfColorMenu, MF_STRING | (distractionFreeColor == i ? MF_CHECKED : 0), CMD_DF_COLOR_DEFAULT + i, kDfColors[i].name);
+    }
+    AppendMenuW(viewM, MF_POPUP, (UINT_PTR)dfColorMenu, L"Distraction-free background");
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(viewM, MF_STRING | (!sidebarCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_SIDEBAR, L"Show sidebar");
-    AppendMenuW(viewM, MF_STRING | (!listCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_LIST, L"Show note list");
+    addMenuItem(viewM, CMD_ZOOM_IN, L"Zoom in\tCtrl++");
+    addMenuItem(viewM, CMD_ZOOM_OUT, L"Zoom out\tCtrl+-");
+    addMenuItem(viewM, CMD_ZOOM_RESET, L"Reset zoom\tCtrl+0");
+    AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(viewM, MF_STRING | (!sidebarCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_SIDEBAR, L"Show sidebar\tCtrl+Shift+B");
+    AppendMenuW(viewM, MF_STRING | (!listCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_LIST, L"Show note list\tCtrl+Shift+L");
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
     addMenuItem(viewM, CMD_FOCUS_SEARCH, L"Search notes\tCtrl+F");
-    addMenuItem(viewM, CMD_FOCUS_EDITOR, L"Focus editor");
+    addMenuItem(viewM, CMD_FOCUS_EDITOR, L"Focus editor\tCtrl+E");
+    addMenuItem(viewM, CMD_NOTE_PREV, L"Previous note\tAlt+Up");
+    addMenuItem(viewM, CMD_NOTE_NEXT, L"Next note\tAlt+Down");
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(viewM, MF_STRING | (sortDesc ? MF_CHECKED : 0), CMD_SORT_REVERSE, L"Reverse sort order");
     addMenuItem(viewM, CMD_MOVE_UP, L"Move note up (custom order)");
@@ -2569,7 +3735,8 @@ HMENU JopApp::buildMainMenu() const {
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)nb, L"&Notebook");
 
     HMENU help = CreatePopupMenu();
-    addMenuItem(help, CMD_HELP_SHORTCUTS, L"Keyboard shortcuts");
+    addMenuItem(help, CMD_HELP_CONTENTS, L"JopXP Help\tF1");
+    addMenuItem(help, CMD_HELP_SHORTCUTS, L"Keyboard shortcuts\tCtrl+F1");
     addMenuItem(help, CMD_ABOUT, L"About JopXP");
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)help, L"&Help");
     return menu;
@@ -2584,22 +3751,95 @@ void JopApp::showHistory() {
     }
 }
 
+void JopApp::openHelp() {
+    std::wstring exe = util::exeDir();
+    std::wstring path = util::joinPath(exe, L"JopXP.chm");
+    if (!util::fileExists(path)) path = util::joinPath(util::joinPath(exe, L"help"), L"JopXP.chm");
+    if (!util::fileExists(path)) {
+        showShortcuts();
+        return;
+    }
+    typedef HWND (WINAPI *HtmlHelpFn)(HWND, LPCWSTR, UINT, DWORD_PTR);
+    if (HMODULE hh = LoadLibraryW(L"hhctrl.ocx")) {
+        FARPROC proc = GetProcAddress(hh, "HtmlHelpW");
+        if (proc) {
+            HtmlHelpFn fn = nullptr;
+            memcpy(&fn, &proc, sizeof(fn));
+            fn(hwnd, path.c_str(), 0, 0);
+            return;
+        }
+    }
+    ShellExecuteW(hwnd, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void JopApp::selectAdjacentNote(int delta) {
+    if (items.empty()) return;
+    int idx = -1;
+    for (size_t i = 0; i < items.size(); ++i) if (items[i].id == currentNoteId) { idx = (int)i; break; }
+    if (idx < 0) idx = 0;
+    else idx += delta;
+    if (idx < 0) idx = 0;
+    if (idx >= (int)items.size()) idx = (int)items.size() - 1;
+    if (items[idx].id == currentNoteId) return;
+    if (dirty && hasNote) commitEditor(false);
+    currentNoteId = items[idx].id;
+    if (noteList) SendMessageW(noteList, LB_SETCURSEL, idx, 0);
+    loadNote(currentNoteId);
+}
+
 void JopApp::showShortcuts() {
     const wchar_t* text =
         L"Keyboard shortcuts\n\n"
-        L"Ctrl+N            New note\n"
-        L"Ctrl+Shift+N    New notebook\n"
-        L"Ctrl+F / Ctrl+P  Search notes\n"
-        L"Ctrl+S            Save the current note now\n"
-        L"Ctrl+Shift+P    Print the current note\n"
-        L"Ctrl+Shift+S    Synchronise now\n"
-        L"Ctrl+B            Bold\n"
-        L"Ctrl+I            Italic\n"
-        L"Ctrl+K            Insert link\n"
-        L"Tab               Insert two spaces in the editor\n"
-        L"Enter             Open the selected note from the list\n"
-        L"Delete            Move the selected note to Trash\n"
-        L"Esc               In search: clear the search\n\n"
+        L"Notes and files\n"
+        L"  Ctrl+N            New note\n"
+        L"  Ctrl+Shift+N      New notebook\n"
+        L"  Ctrl+T            New tag\n"
+        L"  Ctrl+S            Save the active note\n"
+        L"  Ctrl+Shift+S      Synchronise now\n"
+        L"  Ctrl+Shift+P      Print the active note\n"
+        L"  Ctrl+Shift+D      Duplicate note\n"
+        L"  Ctrl+Shift+F      Toggle favorite\n"
+        L"  Ctrl+Shift+G      Toggle to-do note\n"
+        L"  Ctrl+Shift+H      Note history\n"
+        L"  Ctrl+Shift+I      Note properties\n"
+        L"  Ctrl+,            Settings\n"
+        L"  Ctrl+Q            Exit JopXP\n\n"
+        L"Views\n"
+        L"  Ctrl+1            Editor only\n"
+        L"  Ctrl+2            Split\n"
+        L"  Ctrl+4            WYSIWYG\n"
+        L"  Ctrl++ / Ctrl+=   Zoom in\n"
+        L"  Ctrl+-            Zoom out\n"
+        L"  Ctrl+0            Reset zoom\n"
+        L"  Ctrl+Mouse wheel  Zoom the active view\n"
+        L"  F11               Distraction-free mode\n"
+        L"  F2                Show or hide formatting icons in distraction-free mode\n"
+        L"  Ctrl+Shift+M      Toggle dark mode\n"
+        L"  Esc               Leave distraction-free mode\n"
+        L"  Ctrl+Shift+B      Show or hide the sidebar\n"
+        L"  Ctrl+Shift+L      Show or hide the note list\n"
+        L"  Ctrl+E            Focus the editor or WYSIWYG view\n"
+        L"  Ctrl+F / Ctrl+P   Search notes\n"
+        L"  Alt+Up / Alt+Down Previous or next note\n"
+        L"  Alt+Shift+Up/Down Move note in custom order\n\n"
+        L"Formatting\n"
+        L"  Ctrl+B            Bold\n"
+        L"  Ctrl+I            Italic\n"
+        L"  Ctrl+Shift+X      Strikethrough\n"
+        L"  Ctrl+Shift+C      Inline code snippet\n"
+        L"  Ctrl+Shift+Q      Quote\n"
+        L"  Ctrl+Shift+U      Bulleted list\n"
+        L"  Ctrl+Shift+O      Numbered list\n"
+        L"  Ctrl+Shift+T      To-do checkbox\n"
+        L"  Ctrl+K            Link\n"
+        L"  Ctrl+Shift+A      Attach file\n\n"
+        L"In the editor\n"
+        L"  Tab               Insert two spaces\n"
+        L"  Enter             Open the selected note from the list\n"
+        L"  Delete            Move the selected note to Trash\n"
+        L"  Esc               In search: clear the search\n"
+        L"  F1                Open JopXP Help\n"
+        L"  Ctrl+F1           This list\n\n"
         L"Tip: right-click a notebook, tag or note for more actions.";
     MessageBoxW(hwnd, text, L"Keyboard shortcuts", MB_OK | MB_ICONINFORMATION);
 }
@@ -2703,7 +3943,18 @@ void JopApp::formatCodeBlock() {
         int got = (int)SendMessageW(editor, EM_GETTEXTRANGE, 0, (LPARAM)&tr);
         sel.resize((size_t)std::max(got, 0));
     }
-    std::wstring all = L"```\r\n" + sel + L"\r\n```";
+    bool needLead = false;
+    if (cr.cpMin > 0) {
+        wchar_t prev[4] = {};
+        TEXTRANGE ptr = {};
+        ptr.chrg.cpMin = cr.cpMin - 1;
+        ptr.chrg.cpMax = cr.cpMin;
+        ptr.lpstrText = prev;
+        int got = (int)SendMessageW(editor, EM_GETTEXTRANGE, 0, (LPARAM)&ptr);
+        if (got > 0 && prev[0] != L'\n' && prev[0] != L'\r') needLead = true;
+    }
+    std::wstring all = needLead ? L"\r\n```\r\n" : L"```\r\n";
+    all += sel + L"\r\n```\r\n";
     insertAtSelection(all, -1, 0);
     handleEditorChange();
 }
@@ -2735,6 +3986,7 @@ void JopApp::formatLink() {
 
 void JopApp::attachFile() {
     if (!ensureActiveNote()) return;
+    if (layoutMode == 3) { showToast(L"Switch to Editor or Split view to attach a file.", 3200); return; }
     wchar_t file[MAX_PATH] = {};
     OPENFILENAMEW ofn = { sizeof(ofn) };
     ofn.hwndOwner = hwnd;
@@ -2762,11 +4014,64 @@ void JopApp::attachFile() {
 }
 
 void JopApp::applyToolbarCommand(int cmd) {
+    if (layoutMode == 3) {
+        if (!ensureActiveNote()) return;
+        if (wysiwygUnsafe) {
+            showToast(L"WYSIWYG editing is off for this note. Use Editor or Split view.", 3200);
+            return;
+        }
+        if (cmd == CMD_FORMAT_CODE) {
+            if (!preview) return;
+            SetFocus(preview);
+            CHARRANGE cr = {};
+            SendMessageW(preview, EM_EXGETSEL, 0, (LPARAM)&cr);
+            if (cr.cpMax <= cr.cpMin) {
+                SendMessageW(preview, EM_REPLACESEL, TRUE, (LPARAM)L"code");
+                cr.cpMax = cr.cpMin + 4;
+                SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&cr);
+            }
+            CHARFORMAT2W cur = {};
+            cur.cbSize = sizeof(cur);
+            SendMessageW(preview, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cur);
+            bool on = isMonoFace(cur.szFaceName);
+            CHARFORMAT2W set = {};
+            set.cbSize = sizeof(set);
+            set.dwMask = CFM_FACE;
+            wcscpy(set.szFaceName, on ? L"Tahoma" : L"Courier New");
+            SendMessageW(preview, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&set);
+            handleWysiwygChange();
+            return;
+        }
+        if (cmd == CMD_FORMAT_CODE_BLOCK) {
+            showToast(L"Switch to Editor or Split view for code blocks.", 3000);
+            return;
+        }
+        DWORD mask = 0, effect = 0;
+        if (cmd == CMD_FORMAT_BOLD) { mask = CFM_BOLD; effect = CFE_BOLD; }
+        else if (cmd == CMD_FORMAT_ITALIC) { mask = CFM_ITALIC; effect = CFE_ITALIC; }
+        else if (cmd == CMD_FORMAT_STRIKE) { mask = CFM_STRIKEOUT; effect = CFE_STRIKEOUT; }
+        if (mask && preview) {
+            SetFocus(preview);
+            CHARFORMAT2W cf = {};
+            cf.cbSize = sizeof(cf);
+            cf.dwMask = mask;
+            SendMessageW(preview, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+            bool on = (cf.dwEffects & effect) != 0;
+            cf.dwMask = mask;
+            cf.dwEffects = on ? 0 : effect;
+            SendMessageW(preview, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+            handleWysiwygChange();
+            return;
+        }
+        showToast(L"Switch to Editor or Split view for this formatting.", 3000);
+        return;
+    }
     switch (cmd) {
         case CMD_FORMAT_BOLD: formatWrap(L"**", L"**", L"bold text"); break;
         case CMD_FORMAT_ITALIC: formatWrap(L"*", L"*", L"italic text"); break;
         case CMD_FORMAT_STRIKE: formatWrap(L"~~", L"~~", L"struck text"); break;
         case CMD_FORMAT_CODE: formatWrap(L"`", L"`", L"code"); break;
+        case CMD_FORMAT_CODE_BLOCK: formatCodeBlock(); break;
         case CMD_FORMAT_QUOTE: formatLinePrefix(L"> "); break;
         case CMD_FORMAT_BULLETS: formatLinePrefix(L"- "); break;
         case CMD_FORMAT_NUMBERS: formatLinePrefix(L"1. "); break;
@@ -2782,7 +4087,7 @@ void JopApp::applyToolbarCommand(int cmd) {
 // ============================================================================
 
 void JopApp::focusSearch() {
-    if (!searchEdit) return;
+    if (!searchEdit || distractionFree) return;
     SetFocus(searchEdit);
     SendMessageW(searchEdit, EM_SETSEL, 0, -1);
 }
@@ -2817,7 +4122,7 @@ void JopApp::executeCommand(int cmd) {
         case CMD_SAVE: if (commitEditor(true)) showToast(L"Saved.", 1400); break;
         case CMD_SYNC: syncNow(); break;
         case CMD_FOCUS_SEARCH: focusSearch(); break;
-        case CMD_FOCUS_EDITOR: if (hasNote && currentNote.deletedTime == 0) SetFocus(editor); break;
+        case CMD_FOCUS_EDITOR: if (hasNote && currentNote.deletedTime == 0) { if (layoutMode == 3) SetFocus(preview); else SetFocus(editor); } break;
         case CMD_SETTINGS: openSettings(false); break;
         case CMD_EXIT: PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
         case CMD_IMPORT_JEX: importJexFile(); break;
@@ -2832,15 +4137,32 @@ void JopApp::executeCommand(int cmd) {
         case CMD_EXPORT_HTML: exportHtmlFolder(); break;
         case CMD_PRINT: printCurrentNote(); break;
         case CMD_EXPORT_PDF: exportPdfCurrentNote(); break;
-        case CMD_LAYOUT_EDITOR: if (layoutMode != 0) { layoutMode = 0; store.setIntSetting(L"editor.layout", 0); layoutChildren(); previewDirty = true; InvalidateRect(hwnd, nullptr, FALSE); } break;
-        case CMD_LAYOUT_SPLIT: if (layoutMode != 1) { layoutMode = 1; store.setIntSetting(L"editor.layout", 1); layoutChildren(); renderPreview(); InvalidateRect(hwnd, nullptr, FALSE); } break;
-        case CMD_LAYOUT_VIEWER: if (layoutMode != 2) { layoutMode = 2; store.setIntSetting(L"editor.layout", 2); layoutChildren(); renderPreview(); InvalidateRect(hwnd, nullptr, FALSE); } break;
-        case CMD_TOGGLE_SIDEBAR: toggleSidebar(); break;
-        case CMD_TOGGLE_LIST: toggleNoteList(); break;
+        case CMD_LAYOUT_EDITOR: setLayoutMode(0); break;
+        case CMD_LAYOUT_SPLIT: setLayoutMode(1); break;
+        case CMD_LAYOUT_WYSIWYG: setLayoutMode(3); break;
+        case CMD_DISTRACTION_FREE: toggleDistractionFree(); break;
+        case CMD_TOGGLE_DARK_MODE: toggleDarkMode(); break;
+        case CMD_ZOOM_IN: zoomView(1); break;
+        case CMD_ZOOM_OUT: zoomView(-1); break;
+        case CMD_ZOOM_RESET: zoomView(0); break;
+        case CMD_DF_COLOR_DEFAULT: setDistractionFreeColor(0); break;
+        case CMD_DF_COLOR_GRAY: setDistractionFreeColor(1); break;
+        case CMD_DF_COLOR_WARM: setDistractionFreeColor(2); break;
+        case CMD_DF_COLOR_GREEN: setDistractionFreeColor(3); break;
+        case CMD_DF_COLOR_BLUE: setDistractionFreeColor(4); break;
+        case CMD_DF_COLOR_LAVENDER: setDistractionFreeColor(5); break;
+        case CMD_DF_COLOR_ROSE: setDistractionFreeColor(6); break;
+        case CMD_DF_COLOR_DARK: setDistractionFreeColor(7); break;
+        case CMD_DF_TOOLBAR: if (distractionFree) toggleDistractionFreeToolbar(); break;
+        case CMD_TOGGLE_SIDEBAR: if (!distractionFree) toggleSidebar(); break;
+        case CMD_TOGGLE_LIST: if (!distractionFree) toggleNoteList(); break;
+        case CMD_NOTE_PREV: selectAdjacentNote(-1); break;
+        case CMD_NOTE_NEXT: selectAdjacentNote(1); break;
         case CMD_FORMAT_BOLD: applyToolbarCommand(CMD_FORMAT_BOLD); break;
         case CMD_FORMAT_ITALIC: applyToolbarCommand(CMD_FORMAT_ITALIC); break;
         case CMD_FORMAT_STRIKE: applyToolbarCommand(CMD_FORMAT_STRIKE); break;
         case CMD_FORMAT_CODE: applyToolbarCommand(CMD_FORMAT_CODE); break;
+        case CMD_FORMAT_CODE_BLOCK: applyToolbarCommand(CMD_FORMAT_CODE_BLOCK); break;
         case CMD_FORMAT_QUOTE: applyToolbarCommand(CMD_FORMAT_QUOTE); break;
         case CMD_FORMAT_BULLETS: applyToolbarCommand(CMD_FORMAT_BULLETS); break;
         case CMD_FORMAT_NUMBERS: applyToolbarCommand(CMD_FORMAT_NUMBERS); break;
@@ -2868,6 +4190,7 @@ void JopApp::executeCommand(int cmd) {
         case CMD_DELETE_PERMANENT: deleteCurrentNote(true); break;
         case CMD_EMPTY_TRASH: emptyTrash(); break;
         case CMD_HELP_SHORTCUTS: showShortcuts(); break;
+        case CMD_HELP_CONTENTS: openHelp(); break;
         case CMD_ABOUT: openSettings(false); break;
         case CMD_OPEN_DATA_FOLDER: ShellExecuteW(hwnd, L"open", dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
         default:

@@ -911,7 +911,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     const wchar_t* lines[8][2] = {
                         { L"New note", L"Ctrl+N" }, { L"New notebook", L"Ctrl+Shift+N" }, { L"Search notes", L"Ctrl+F" },
                         { L"Save now", L"Ctrl+S" }, { L"Synchronise now", L"Ctrl+Shift+S" }, { L"Bold / Italic / Link", L"Ctrl+B / Ctrl+I / Ctrl+K" },
-                        { L"Editor, Split, Viewer", L"Buttons above the editor" }, { L"Open selected note", L"Enter in the note list" }
+                        { L"Editor, Split, WYSIWYG", L"Buttons above the editor" }, { L"Open selected note", L"Enter in the note list" }
                     };
                     for (int i = 0; i < 8; ++i) {
                         float ly = 244.0f + i * 25.0f;
@@ -971,7 +971,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     dTxt(g, L"Choose a backup from the list and click Restore selected. The backup contains notes, notebooks, tags and settings. Attachments stay in the data folder.", st->fTiny, RectF((float)x0, 438, (float)rw, 30), DGC(D_MUTED), 0, true, false, true, 2);
                 } else {
                     dTxt(g, L"About JopXP", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Version 1.0.0  -  native notes for Windows XP, Vista and 7", st->fBold, RectF((float)x0, 64, (float)rw, 22), DGC(D_ACCENT_DARK), 0, false, true);
+                    dTxt(g, std::wstring(L"Version ") + ui::kAppVersion + L"  -  native notes for Windows XP, Vista and 7", st->fBold, RectF((float)x0, 64, (float)rw, 22), DGC(D_ACCENT_DARK), 0, false, true);
                     std::wstring about =
                         L"JopXP is a fast, native note-taking client. It stores notes in a local SQLite database, reads and writes GitHub-flavoured Markdown, and exchanges data with Joplin through JEX, RAW, Markdown, HTML and the Joplin sync format (version 3, plain or end-to-end encrypted).\n\n"
                         L"Built as a 32-bit Windows program for Windows XP, Vista and 7. It uses the RichEdit control for the editor and preview, so it needs no browser engine.\n\n"

@@ -1571,7 +1571,7 @@ bool Store::seedIfEmpty() {
             L"## Try it now\n\n"
             L"1. Press **Ctrl+N** to create a note.\n"
             L"2. Type a title and some Markdown.\n"
-            L"3. Switch between **Editor**, **Split** and **Viewer** above the editor.\n"
+            L"3. Switch between **Editor**, **Split** and **WYSIWYG** above the editor.\n"
             L"4. Open the menu bar at the top for import, export and settings.\n\n"
             L"All notes, notebooks and tags in this demo can be edited or deleted. Use **Trash** in the sidebar to restore a deleted note.\n";
         updateNoteFields(id, L"Welcome to JopXP", body);

@@ -1141,12 +1141,33 @@ struct RtfRenderer {
     bool htmlSkip = false;
     std::string htmlSkipTag;
     size_t captureHtmlDepth = 0;
+    md::RtfLineMarkers* lineMarkers = nullptr;
     std::vector<md::RtfLink>* links = nullptr;
     struct ActiveLink { std::wstring target, label; };
     std::vector<ActiveLink> activeLinks;
 
-    explicit RtfRenderer(int pt, const md::ImageResolver* resolver, int maxWidthPx, std::vector<md::RtfLink>* outLinks)
-        : basePt(pt < 7 ? 7 : (pt > 24 ? 24 : pt)), imageResolver(resolver), maxImageWidthPx(maxWidthPx), links(outLinks) {}
+    explicit RtfRenderer(int pt, const md::ImageResolver* resolver, int maxWidthPx, std::vector<md::RtfLink>* outLinks, md::RtfLineMarkers* markers)
+        : basePt(pt < 7 ? 7 : (pt > 24 ? 24 : pt)), imageResolver(resolver), maxImageWidthPx(maxWidthPx), lineMarkers(markers), links(outLinks) {}
+
+    std::wstring markerWord(wchar_t c) {
+        return L"\\u" + num((int)(short)(unsigned short)c) + L"?";
+    }
+
+    std::wstring markCodeLines(const std::wstring& text) {
+        if (!lineMarkers || !lineMarkers->hard) return text;
+        std::wstring r;
+        r.reserve(text.size() + 64);
+        for (size_t i = 0; i < text.size();) {
+            if (text.compare(i, 6, L"\\line ") == 0) {
+                r += markerWord(lineMarkers->hard) + L"\\line ";
+                ++lineMarkers->hardCount;
+                i += 6;
+            } else {
+                r += text[i++];
+            }
+        }
+        return r;
+    }
     void finishLink() {
         if (activeLinks.empty()) return;
         ActiveLink a = activeLinks.back();
@@ -1468,7 +1489,7 @@ struct RtfRenderer {
         } else {
             text = codeEscape(body);
         }
-        write(text);
+        write(markCodeLines(text));
         if (capture) write(L"}");
         codeBuf.clear();
         codeLang.clear();
@@ -1557,7 +1578,15 @@ struct RtfRenderer {
         if (n == "blockquote") { openHtmlGroup(n, L"{\\i\\cf13 "); return; }
         if (n == "br") {
             if (capture) write(L" ");
-            else { htmlEnsurePara(); write(L"\\line "); }
+            else {
+                htmlEnsurePara();
+                if (lineMarkers && lineMarkers->br) {
+                    ++lineMarkers->brCount;
+                    write(markerWord(lineMarkers->br) + L"\\line ");
+                } else {
+                    write(L"\\line ");
+                }
+            }
             return;
         }
         if (n == "hr") {
@@ -1805,13 +1834,23 @@ struct RtfRenderer {
         }
         if (t == MD_TEXT_BR) {
             ensureParagraph();
-            write(L"\\line ");
+            if (lineMarkers && lineMarkers->hard) {
+                ++lineMarkers->hardCount;
+                write(markerWord(lineMarkers->hard) + L"\\line ");
+            } else {
+                write(L"\\line ");
+            }
             return;
         }
         if (t == MD_TEXT_SOFTBR) {
             if (!activeLinks.empty()) activeLinks.back().label += L" ";
             ensureParagraph();
-            write(L" ");
+            if (lineMarkers && lineMarkers->soft) {
+                ++lineMarkers->softCount;
+                write(markerWord(lineMarkers->soft) + L" ");
+            } else {
+                write(L" ");
+            }
             return;
         }
         if (t == MD_TEXT_NULLCHAR) {
@@ -1849,6 +1888,16 @@ const wchar_t* kRtfHeader =
     L"\\red75\\green85\\blue99;}\n"
     L"\\viewkind4\\pard\\f0\\fs20\\cf1\\i0\\b0\\ulnone\\strike0\n";
 
+const wchar_t* kRtfHeaderDark =
+    L"{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\n"
+    L"{\\fonttbl{\\f0\\fnil\\fcharset0 Tahoma;}{\\f1\\fmodern\\fcharset0 Courier New;}{\\f2\\froman\\fcharset0 Georgia;}}\n"
+    L"{\\colortbl ;\\red230\\green234\\blue240;\\red96\\green165\\blue250;\\red148\\green163\\blue184;"
+    L"\\red252\\green165\\blue165;\\red38\\green41\\blue48;\\red148\\green163\\blue184;"
+    L"\\red74\\green222\\blue128;\\red230\\green234\\blue240;\\red82\\green65\\blue20;"
+    L"\\red156\\green163\\blue175;\\red38\\green41\\blue48;\\red241\\green245\\blue249;"
+    L"\\red178\\green188\\blue202;}\n"
+    L"\\viewkind4\\pard\\f0\\fs20\\cf1\\i0\\b0\\ulnone\\strike0\n";
+
 } // namespace
 
 namespace md {
@@ -1872,10 +1921,10 @@ std::wstring renderHtmlDocument(const std::wstring& markdown, const std::wstring
     return doc;
 }
 
-std::wstring renderRtf(const std::wstring& markdown, int baseFontPt, const ImageResolver& imageResolver, int maxImageWidthPx, std::vector<RtfLink>* links) {
-    RtfRenderer r(baseFontPt, &imageResolver, maxImageWidthPx, links);
+std::wstring renderRtf(const std::wstring& markdown, int baseFontPt, const ImageResolver& imageResolver, int maxImageWidthPx, std::vector<RtfLink>* links, bool dark, RtfLineMarkers* lineMarkers) {
+    RtfRenderer r(baseFontPt, &imageResolver, maxImageWidthPx, links, lineMarkers);
     r.out.reserve(markdown.size() * 4 + 1200);
-    r.out += kRtfHeader;
+    r.out += dark ? kRtfHeaderDark : kRtfHeader;
     std::wstring norm = normalizeNewlines(markdown);
     std::string input = wideToUtf8(preprocessMath(norm));
     MD_PARSER p = {};

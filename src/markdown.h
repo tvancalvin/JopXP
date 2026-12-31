@@ -18,9 +18,18 @@ std::wstring renderHtmlDocument(const std::wstring& markdown, const std::wstring
 // shows that picture instead of the "[Image: alt]" placeholder.
 typedef std::function<std::wstring(const std::wstring& src, int maxWidthPx)> ImageResolver;
 struct RtfLink { std::wstring label; std::wstring target; };
+struct RtfLineMarkers {
+    wchar_t soft = 0;
+    wchar_t hard = 0;
+    wchar_t br = 0;
+    int softCount = 0;
+    int hardCount = 0;
+    int brCount = 0;
+};
 std::wstring renderRtf(const std::wstring& markdown, int baseFontPt = 10,
                        const ImageResolver& imageResolver = ImageResolver(), int maxImageWidthPx = 0,
-                       std::vector<RtfLink>* links = nullptr);
+                       std::vector<RtfLink>* links = nullptr, bool dark = false,
+                       RtfLineMarkers* lineMarkers = nullptr);
 
 // Strip Markdown syntax and return readable plain text. If maxChars > 0 the
 // result is cut at a word boundary and ends with "...".

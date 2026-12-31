@@ -1,0 +1,21 @@
+<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML//EN">
+<HTML><BODY>
+<UL>
+<LI><OBJECT type="text/sitemap">
+<param name="Name" value="Keyboard shortcuts">
+<param name="Local" value="shortcuts.htm">
+</OBJECT>
+<LI><OBJECT type="text/sitemap">
+<param name="Name" value="WYSIWYG">
+<param name="Local" value="views.htm">
+</OBJECT>
+<LI><OBJECT type="text/sitemap">
+<param name="Name" value="Distraction-free mode">
+<param name="Local" value="views.htm">
+</OBJECT>
+<LI><OBJECT type="text/sitemap">
+<param name="Name" value="Backups">
+<param name="Local" value="backups.htm">
+</OBJECT>
+</UL>
+</BODY></HTML>

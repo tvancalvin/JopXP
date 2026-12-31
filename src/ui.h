@@ -35,11 +35,14 @@ enum CommandId {
     CMD_EXPORT_PDF,
     CMD_LAYOUT_EDITOR,
     CMD_LAYOUT_SPLIT,
-    CMD_LAYOUT_VIEWER,
+    CMD_LAYOUT_WYSIWYG,
+    CMD_DISTRACTION_FREE,
+    CMD_TOGGLE_DARK_MODE,
     CMD_FORMAT_BOLD,
     CMD_FORMAT_ITALIC,
     CMD_FORMAT_STRIKE,
     CMD_FORMAT_CODE,
+    CMD_FORMAT_CODE_BLOCK,
     CMD_FORMAT_QUOTE,
     CMD_FORMAT_BULLETS,
     CMD_FORMAT_NUMBERS,
@@ -70,11 +73,26 @@ enum CommandId {
     CMD_DELETE_PERMANENT,
     CMD_EMPTY_TRASH,
     CMD_HELP_SHORTCUTS,
+    CMD_HELP_CONTENTS,
     CMD_ABOUT,
     CMD_FOCUS_EDITOR,
     CMD_TOGGLE_SIDEBAR,
     CMD_TOGGLE_LIST,
-    CMD_OPEN_DATA_FOLDER
+    CMD_NOTE_PREV,
+    CMD_NOTE_NEXT,
+    CMD_OPEN_DATA_FOLDER,
+    CMD_ZOOM_IN,
+    CMD_ZOOM_OUT,
+    CMD_ZOOM_RESET,
+    CMD_DF_COLOR_DEFAULT,
+    CMD_DF_COLOR_GRAY,
+    CMD_DF_COLOR_WARM,
+    CMD_DF_COLOR_GREEN,
+    CMD_DF_COLOR_BLUE,
+    CMD_DF_COLOR_LAVENDER,
+    CMD_DF_COLOR_ROSE,
+    CMD_DF_COLOR_DARK,
+    CMD_DF_TOOLBAR
 };
 
 struct SideItem {
@@ -100,6 +118,8 @@ struct Layout {
     RECT sortButton = {};
     RECT listToggle = {};
     RECT list = {};
+    RECT sidebarDivider = {};
+    RECT listDivider = {};
     RECT editorPane = {};
     RECT titleEdit = {};
     RECT tagRow = {};
@@ -113,6 +133,7 @@ struct Layout {
     RECT editor = {};
     RECT preview = {};
     RECT splitter = {};
+    RECT wysiwygBanner = {};
     RECT status = {};
     RECT emptyButton = {};
     int topH = 56, statusH = 26, contentTop = 56, contentBottom = 0;
@@ -149,8 +170,15 @@ struct JopApp {
     std::wstring searchText;
     std::wstring sortBy = L"updated";
     bool sortDesc = true;
-    int layoutMode = 1; // 0 editor only, 1 split, 2 viewer only
+    int layoutMode = 1; // 0 editor only, 1 split, 3 WYSIWYG
     double splitRatio = 0.5;
+    int customSidebarWidth = 0;
+    int customListWidth = 0;
+    bool distractionFree = false;
+    bool dfToolbarVisible = false;
+    bool dfToolbarActive() const;
+    bool darkMode = false;
+    int distractionFreeColor = 1;
 
     std::vector<Folder> folders;
     std::vector<Tag> tags;
@@ -165,6 +193,16 @@ struct JopApp {
     bool dirty = false;
     bool previewDirty = true;
     std::wstring lastRenderedRtf;
+    std::wstring wysiwygLastText;
+    bool wysiwygUnsafe = false;
+    std::wstring wysiwygUnsafeReason;
+    struct WysiwygLineBreak { long pos = 0; int kind = 0; };
+    std::vector<WysiwygLineBreak> wysiwygLineBreaks;
+    wchar_t wysiwygSoftMarker = 0;
+    wchar_t wysiwygHardMarker = 0;
+    wchar_t wysiwygBrMarker = 0;
+    int wysiwygBreaksRemoved = 0;
+    bool wysiwygLossWarned = false;
     std::vector<PreviewLink> previewLinks;
 
     int editorFontSize = 11;
@@ -193,6 +231,10 @@ struct JopApp {
     POINT mouse = { -1, -1 };
     bool mouseTracking = false;
     bool draggingSplit = false;
+    bool draggingSidebar = false;
+    bool draggingList = false;
+    WINDOWPLACEMENT savedPlacement = {};
+    bool hasSavedPlacement = false;
 
     // GDI+ drawing resources
     Gdiplus::FontFamily* ffUI = nullptr;
@@ -229,13 +271,26 @@ struct JopApp {
     void unloadFonts();
     void loadSettings();
     void applyFonts();
+    void zoomView(int step);
     void applySettings();
+    void applyTheme();
+    void applyEditorColors();
+    void toggleDarkMode();
+    COLORREF distractionFreeBackground() const;
+    void setDistractionFreeColor(int index);
     void saveWindowPlacement();
 
     Layout getLayout() const;
     void layoutChildren();
     void toggleSidebar();
     void toggleNoteList();
+    void setSidebarWidth(int newW);
+    void setListWidth(int newW);
+    void setLayoutMode(int mode);
+    void setDistractionFree(bool on);
+    void toggleDistractionFree();
+    void toggleDistractionFreeToolbar();
+    bool handleFormatBarClick(int x, int y);
     void loadMoreNotes();
     void maybeLoadMoreNotes();
     bool backupNow(std::wstring* err = nullptr);
@@ -248,6 +303,8 @@ struct JopApp {
     void paintListHeader(Gdiplus::Graphics& g, const Layout& L);
     void paintNoteHeader(Gdiplus::Graphics& g, const Layout& L);
     void paintToolbar(Gdiplus::Graphics& g, const Layout& L);
+    void paintFormatIcons(Gdiplus::Graphics& g, int x, int y, int count, bool enabled);
+    void paintDfToolbar(Gdiplus::Graphics& g, const Layout& L);
     void paintEmpty(Gdiplus::Graphics& g, const Layout& L);
     void paintStatus(Gdiplus::Graphics& g, const Layout& L);
     void paintToast(Gdiplus::Graphics& g, const Layout& L);
@@ -309,6 +366,10 @@ struct JopApp {
     void openSortMenu();
     void showHistory();
     void showShortcuts();
+    void openHelp();
+    void selectAdjacentNote(int delta);
+    std::wstring richTextToMarkdown();
+    void handleWysiwygChange();
     void attachFile();
     void formatWrap(const std::wstring& prefix, const std::wstring& suffix, const std::wstring& placeholder);
     void formatLinePrefix(const std::wstring& prefix);

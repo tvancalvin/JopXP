@@ -23,6 +23,7 @@ const int ID_EDITOR = 201;
 const int ID_TITLE = 202;
 const int ID_SEARCH = 203;
 const int ID_NOTELIST = 204;
+const int ID_PREVIEW = 999;
 
 bool isExecutableExt(const std::wstring& ext) {
     static const wchar_t* list[] = { L"exe", L"bat", L"cmd", L"com", L"scr", L"msi", L"vbs", L"vbe", L"js", L"jse", L"wsf", L"ps1", L"lnk", L"reg", L"hta", L"pif" };
@@ -94,9 +95,14 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 HMENU menu = (HMENU)wp;
                 CheckMenuItem(menu, CMD_LAYOUT_EDITOR, MF_BYCOMMAND | (app->layoutMode == 0 ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_LAYOUT_SPLIT, MF_BYCOMMAND | (app->layoutMode == 1 ? MF_CHECKED : MF_UNCHECKED));
-                CheckMenuItem(menu, CMD_LAYOUT_VIEWER, MF_BYCOMMAND | (app->layoutMode == 2 ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_LAYOUT_WYSIWYG, MF_BYCOMMAND | (app->layoutMode == 3 ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_DISTRACTION_FREE, MF_BYCOMMAND | (app->distractionFree ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_TOGGLE_DARK_MODE, MF_BYCOMMAND | (app->darkMode ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_SIDEBAR, MF_BYCOMMAND | (!app->sidebarCollapsed ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_LIST, MF_BYCOMMAND | (!app->listCollapsed ? MF_CHECKED : MF_UNCHECKED));
+                for (int i = 0; i <= CMD_DF_COLOR_DARK - CMD_DF_COLOR_DEFAULT; ++i) {
+                    CheckMenuItem(menu, CMD_DF_COLOR_DEFAULT + i, MF_BYCOMMAND | (app->distractionFreeColor == i ? MF_CHECKED : MF_UNCHECKED));
+                }
             }
             return 0;
         }
@@ -104,6 +110,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (!app) break;
             int id = LOWORD(wp), code = HIWORD(wp);
             if (id == ID_EDITOR && code == EN_CHANGE) { app->handleEditorChange(); return 0; }
+            if (id == ID_PREVIEW && code == EN_CHANGE) { app->handleWysiwygChange(); return 0; }
             if (id == ID_TITLE && code == EN_CHANGE) { app->handleTitleChange(); return 0; }
             if (id == ID_SEARCH && code == EN_CHANGE) {
                 KillTimer(h, TIMER_SEARCH);
@@ -123,8 +130,8 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
-            if (code == 0 || code == BN_CLICKED) {
-                if ((id >= CMD_NEW_NOTE && id <= CMD_OPEN_DATA_FOLDER) || (id >= 9000 && id < 9200)) { app->executeCommand(id); return 0; }
+            if (code == 0 || code == 1 || code == BN_CLICKED) {
+                if ((id >= CMD_NEW_NOTE && id <= CMD_DF_TOOLBAR) || (id >= 9000 && id < 9200)) { app->executeCommand(id); return 0; }
             }
             return 0;
         }
@@ -140,11 +147,19 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (nh && nh->hwndFrom == app->preview && nh->code == EN_LINK) { openPreviewLink(app, lp); return 0; }
             break;
         }
+        case WM_RBUTTONDOWN:
+            if (app && app->distractionFree) { app->toggleDistractionFreeToolbar(); return 0; }
+            break;
         case WM_MOUSEMOVE: {
             if (!app) break;
             POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
             app->mouse = pt;
-            if (app->draggingSplit) {
+            if (app->draggingSidebar) {
+                app->setSidebarWidth((int)pt.x);
+            } else if (app->draggingList) {
+                Layout L = app->getLayout();
+                app->setListWidth((int)pt.x - L.sidebarW);
+            } else if (app->draggingSplit) {
                 Layout L = app->getLayout();
                 if (L.paneW > 0) {
                     double ratio = (double)(pt.x - L.editorX) / (double)L.paneW;
@@ -162,13 +177,21 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_MOUSELEAVE:
-            if (app && !app->draggingSplit) { app->mouse.x = app->mouse.y = -1; app->mouseTracking = false; InvalidateRect(h, nullptr, FALSE); }
+            if (app && !app->draggingSplit && !app->draggingSidebar && !app->draggingList) { app->mouse.x = app->mouse.y = -1; app->mouseTracking = false; InvalidateRect(h, nullptr, FALSE); }
             return 0;
         case WM_SETCURSOR: {
             if (app && LOWORD(lp) == HTCLIENT) {
                 Layout L = app->getLayout();
+                POINT pt; GetCursorPos(&pt); ScreenToClient(h, &pt);
+                if (!app->distractionFree && L.sidebarDivider.right > L.sidebarDivider.left) {
+                    RECT r = L.sidebarDivider; InflateRect(&r, 2, 0);
+                    if (PtInRect(&r, pt) || app->draggingSidebar) { SetCursor(LoadCursorW(nullptr, IDC_SIZEWE)); return TRUE; }
+                }
+                if (!app->distractionFree && L.listDivider.right > L.listDivider.left) {
+                    RECT r = L.listDivider; InflateRect(&r, 2, 0);
+                    if (PtInRect(&r, pt) || app->draggingList) { SetCursor(LoadCursorW(nullptr, IDC_SIZEWE)); return TRUE; }
+                }
                 if (app->hasNote && app->layoutMode == 1) {
-                    POINT pt; GetCursorPos(&pt); ScreenToClient(h, &pt);
                     RECT r = L.splitter; InflateRect(&r, 3, 0);
                     if (PtInRect(&r, pt) || app->draggingSplit) { SetCursor(LoadCursorW(nullptr, IDC_SIZEWE)); return TRUE; }
                 }
@@ -180,6 +203,20 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
             Layout L = app->getLayout();
             auto hit = [&](const RECT& r) { return PtInRect(&r, pt) != FALSE; };
+            if (app->handleFormatBarClick(pt.x, pt.y)) return 0;
+            // Drag handles for the left panels.
+            if (!app->distractionFree && L.sidebarDivider.right > L.sidebarDivider.left && hit(L.sidebarDivider)) {
+                app->draggingSidebar = true;
+                SetCapture(h);
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                return 0;
+            }
+            if (!app->distractionFree && L.listDivider.right > L.listDivider.left && hit(L.listDivider)) {
+                app->draggingList = true;
+                SetCapture(h);
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                return 0;
+            }
             // Top bar.
             if (hit(L.searchBox)) {
                 if (hit(L.searchClear) && !app->searchText.empty()) {
@@ -216,21 +253,15 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 if (addRect.right > addRect.left && hit(addRect)) { app->openTagMenu(); return 0; }
 
-                // Formatting toolbar.
+                // View switch in the formatting toolbar.
                 if (app->currentNote.deletedTime == 0) {
-                    int bx = L.editorX + 16, by = L.toolbar.top + 7;
-                    static const int cmds[11] = { CMD_FORMAT_BOLD, CMD_FORMAT_ITALIC, CMD_FORMAT_STRIKE, CMD_FORMAT_CODE, CMD_FORMAT_QUOTE,
-                                                  CMD_FORMAT_BULLETS, CMD_FORMAT_NUMBERS, CMD_FORMAT_TODO, CMD_FORMAT_LINK, CMD_ATTACH_FILE, CMD_TOGGLE_FAVORITE };
-                    for (int i = 0; i < 11; ++i) {
-                        RECT r = { bx + i * 29, by, bx + i * 29 + 28, by + 28 };
-                        if (hit(r)) { app->executeCommand(cmds[i]); return 0; }
-                    }
-                    int segW = 54, segX = L.editorX + L.paneW - 16 - segW * 3, segY = by;
-                    if (segX > bx + 11 * 29 + 8) {
+                    int segW = 56, segX = L.editorX + L.paneW - 16 - segW * 3, segY = L.toolbar.top + 7;
+                    if (segX > L.editorX + 16 + 12 * 29 + 8) {
+                        static const int layoutCmds[3] = { CMD_LAYOUT_EDITOR, CMD_LAYOUT_SPLIT, CMD_LAYOUT_WYSIWYG };
                         for (int i = 0; i < 3; ++i) {
                             RECT r = { segX + i * segW, segY, segX + (i + 1) * segW, segY + 28 };
                             if (hit(r)) {
-                                app->executeCommand(i == 0 ? CMD_LAYOUT_EDITOR : (i == 1 ? CMD_LAYOUT_SPLIT : CMD_LAYOUT_VIEWER));
+                                app->executeCommand(layoutCmds[i]);
                                 return 0;
                             }
                         }
@@ -247,16 +278,32 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_LBUTTONUP: {
-            if (app && app->draggingSplit) {
+            if (app && (app->draggingSplit || app->draggingSidebar || app->draggingList)) {
+                bool wasSplit = app->draggingSplit;
+                bool wasSidebar = app->draggingSidebar;
+                bool wasList = app->draggingList;
                 app->draggingSplit = false;
+                app->draggingSidebar = false;
+                app->draggingList = false;
                 ReleaseCapture();
-                int pct = (int)(app->splitRatio * 100.0 + 0.5);
-                pct = std::max(28, std::min(72, pct));
-                app->store.setIntSetting(L"editor.splitRatio", pct);
+                if (wasSplit) {
+                    int pct = (int)(app->splitRatio * 100.0 + 0.5);
+                    pct = std::max(28, std::min(72, pct));
+                    app->store.setIntSetting(L"editor.splitRatio", pct);
+                }
+                if (wasSidebar) app->store.setIntSetting(L"ui.sidebarWidth", app->customSidebarWidth);
+                if (wasList) app->store.setIntSetting(L"ui.listWidth", app->customListWidth);
                 InvalidateRect(h, nullptr, FALSE);
             }
             return 0;
         }
+        case WM_CAPTURECHANGED:
+            if (app) {
+                app->draggingSplit = false;
+                app->draggingSidebar = false;
+                app->draggingList = false;
+            }
+            return 0;
         case WM_TIMER: {
             if (!app) break;
             if (wp == TIMER_SAVE) {
@@ -301,13 +348,13 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             HDC dc = (HDC)wp;
             HWND ctl = (HWND)lp;
             if (ctl == app->searchEdit) {
-                SetBkColor(dc, RGB(243, 244, 246));
-                SetTextColor(dc, RGB(31, 35, 40));
+                SetBkColor(dc, app->darkMode ? RGB(38, 41, 48) : RGB(243, 244, 246));
+                SetTextColor(dc, app->darkMode ? RGB(230, 234, 240) : RGB(31, 35, 40));
                 return (LRESULT)app->brushSearch;
             }
             if (ctl == app->titleEdit) {
-                SetBkColor(dc, RGB(255, 255, 255));
-                SetTextColor(dc, RGB(31, 35, 40));
+                SetBkColor(dc, app->darkMode ? RGB(27, 29, 34) : RGB(255, 255, 255));
+                SetTextColor(dc, app->darkMode ? RGB(230, 234, 240) : RGB(31, 35, 40));
                 return (LRESULT)app->brushWhite;
             }
             break;
@@ -335,6 +382,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE: {
             if (app) {
                 if (app->dirty && app->hasNote) app->commitEditor(false);
+                if (app->distractionFree) app->setDistractionFree(false);
                 app->saveWindowPlacement();
                 if (app->syncing && app->syncCancel) app->syncCancel->store(true);
             }
@@ -449,19 +497,59 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     ACCEL accels[] = {
         { FVIRTKEY | FCONTROL, 'N', CMD_NEW_NOTE },
         { FVIRTKEY | FCONTROL | FSHIFT, 'N', CMD_NEW_NOTEBOOK },
+        { FVIRTKEY | FCONTROL, 'T', CMD_NEW_TAG },
         { FVIRTKEY | FCONTROL, 'F', CMD_FOCUS_SEARCH },
         { FVIRTKEY | FCONTROL, 'P', CMD_FOCUS_SEARCH },
         { FVIRTKEY | FCONTROL, 'S', CMD_SAVE },
+        { FVIRTKEY | FCONTROL, 'E', CMD_FOCUS_EDITOR },
+        { FVIRTKEY | FCONTROL, 'Q', CMD_EXIT },
+        { FVIRTKEY | FCONTROL, VK_OEM_COMMA, CMD_SETTINGS },
         { FVIRTKEY | FCONTROL | FSHIFT, 'S', CMD_SYNC },
         { FVIRTKEY | FCONTROL | FSHIFT, 'P', CMD_PRINT },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'A', CMD_ATTACH_FILE },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'D', CMD_DUPLICATE_NOTE },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'F', CMD_TOGGLE_FAVORITE },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'G', CMD_TOGGLE_TODO },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'H', CMD_HISTORY },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'I', CMD_NOTE_PROPERTIES },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'X', CMD_FORMAT_STRIKE },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'C', CMD_FORMAT_CODE },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'Q', CMD_FORMAT_QUOTE },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'U', CMD_FORMAT_BULLETS },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'O', CMD_FORMAT_NUMBERS },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'T', CMD_FORMAT_TODO },
         { FVIRTKEY | FCONTROL, 'B', CMD_FORMAT_BOLD },
         { FVIRTKEY | FCONTROL, 'I', CMD_FORMAT_ITALIC },
         { FVIRTKEY | FCONTROL, 'K', CMD_FORMAT_LINK },
+        { FVIRTKEY | FCONTROL, '1', CMD_LAYOUT_EDITOR },
+        { FVIRTKEY | FCONTROL, '2', CMD_LAYOUT_SPLIT },
+        { FVIRTKEY | FCONTROL, '4', CMD_LAYOUT_WYSIWYG },
+        { FVIRTKEY | FCONTROL, VK_OEM_PLUS, CMD_ZOOM_IN },
+        { FVIRTKEY | FCONTROL | FSHIFT, VK_OEM_PLUS, CMD_ZOOM_IN },
+        { FVIRTKEY | FCONTROL, VK_ADD, CMD_ZOOM_IN },
+        { FVIRTKEY | FCONTROL, VK_OEM_MINUS, CMD_ZOOM_OUT },
+        { FVIRTKEY | FCONTROL, VK_SUBTRACT, CMD_ZOOM_OUT },
+        { FVIRTKEY | FCONTROL, '0', CMD_ZOOM_RESET },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'M', CMD_TOGGLE_DARK_MODE },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'B', CMD_TOGGLE_SIDEBAR },
+        { FVIRTKEY | FCONTROL | FSHIFT, 'L', CMD_TOGGLE_LIST },
+        { FVIRTKEY | FALT, VK_UP, CMD_NOTE_PREV },
+        { FVIRTKEY | FALT, VK_DOWN, CMD_NOTE_NEXT },
+        { FVIRTKEY | FALT | FSHIFT, VK_UP, CMD_MOVE_UP },
+        { FVIRTKEY | FALT | FSHIFT, VK_DOWN, CMD_MOVE_DOWN },
+        { FVIRTKEY, VK_F11, CMD_DISTRACTION_FREE },
+        { FVIRTKEY, VK_F2, CMD_DF_TOOLBAR },
+        { FVIRTKEY, VK_F1, CMD_HELP_CONTENTS },
+        { FVIRTKEY | FCONTROL, VK_F1, CMD_HELP_SHORTCUTS },
     };
     HACCEL accel = CreateAcceleratorTableW(accels, (int)(sizeof(accels) / sizeof(accels[0])));
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (app.distractionFree && msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+            app.setDistractionFree(false);
+            continue;
+        }
         if (accel && app.hwnd && TranslateAcceleratorW(app.hwnd, accel, &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);

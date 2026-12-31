@@ -59,7 +59,7 @@ Run the build script from the project folder:
 bash scripts/build.sh
 ```
 
-The result is `dist/JopXP.exe`, a 32-bit Windows executable for Windows XP and later. The build compiles SQLite, md4c, the resources and all C++ sources, and uses `-Wall -Wextra`.
+The result is `dist/JopXP.exe`, a 32-bit Windows executable for Windows XP and later. The build compiles SQLite, md4c, the resources and all C++ sources, and uses `-Wall -Wextra`. Keep `dist/JopXP.chm` next to `JopXP.exe` so **Help > JopXP Help** and `F1` can open the Windows help file.
 
 To force a full rebuild:
 
@@ -135,9 +135,12 @@ The first start creates a sample notebook and notes.
 - **New note:** `Ctrl+N`, or right-click a notebook and choose **New note**.
 - **New notebook or tag:** use the **File** or **Notebook** menu.
 - **Search:** `Ctrl+F` or `Ctrl+P`. Search uses a full-text index. It supports words, prefixes, quoted phrases, `title:`, `body:`, `tag:`, `notebook:` and filters such as `is:todo`. Long note lists load in parts as you scroll.
-- **Layout:** use **View** to switch between **Editor only**, **Split** and **Viewer only**.
-- **Collapse panels:** click the small arrow at the top right of the notebooks panel or the note list. To expand a panel again, click the arrow on its narrow rail. You can also use **View > Show sidebar** and **View > Show note list**.
-- **Formatting:** use the **Edit** menu, or `Ctrl+B` for bold, `Ctrl+I` for italic and `Ctrl+K` for a link.
+- **Layout:** use **View**, the buttons above the editor, or `Ctrl+1`, `Ctrl+2` and `Ctrl+4` to switch between **Editor only**, **Split** and **WYSIWYG**. Use **View > Zoom in / Zoom out / Reset zoom**, `Ctrl++` / `Ctrl+-` / `Ctrl+0`, or `Ctrl+Mouse wheel` to zoom the active view. Use **View > Dark mode** or `Ctrl+Shift+M` to switch between the light and dark themes.
+- **WYSIWYG view:** edit the formatted note directly. Text, headings, bold, italic, strikethrough, simple lists, quotes, links and simple code save back as Markdown. If a note has tables, nested lists, horizontal rules, images, code block languages or other blocks that WYSIWYG cannot keep safe, JopXP shows a warning bar and makes the note read-only. The original Markdown stays unchanged. Use Editor or Split view (`Ctrl+1` or `Ctrl+2`) to edit that note.
+- **Distraction-free mode:** press `F11` to fill the screen with the note title and current view, with no menus or panels. Press `F2` or right-click to show or hide the formatting icons. Use **View > Distraction-free background** to choose a soft color around the edit surface. Press `F11` or `Esc` to return.
+- **Resize and collapse panels:** drag the right edge of the notebooks panel or the note list to change its width. JopXP remembers the widths. Click the small arrow at the top right of a panel or press `Ctrl+Shift+B` / `Ctrl+Shift+L` to collapse or show it.
+- **Formatting:** use the **Edit** menu or toolbar, or `Ctrl+B` for bold, `Ctrl+I` for italic and `Ctrl+K` for a link. `Ctrl+Shift+X` is strikethrough, `Ctrl+Shift+C` an inline code snippet, `Ctrl+Shift+Q` quote, `Ctrl+Shift+U` bulleted list, `Ctrl+Shift+O` numbered list, `Ctrl+Shift+T` to-do checkbox, and `Ctrl+Shift+A` attach file. The toolbar has an inline code snippet icon (`</>`) and a code block icon next to it. Inline code also works in WYSIWYG view.
+- **Keyboard shortcuts and help:** press `F1` for the Windows help file (`JopXP.chm`), or `Ctrl+F1` for the shortcut list. Other shortcuts include `Alt+Up` / `Alt+Down` for previous or next note, `Ctrl+E` to focus the editor, `Ctrl+,` for settings and `Ctrl+Q` to exit. The help file has the full list.
 - **Save:** JopXP saves changes automatically. `Ctrl+S` saves immediately.
 - **Attachments:** use **Edit > Attach file...**. Markdown links to resources such as `:/<resource-id>` open the attachment.
 - **Trash and conflicts:** use the **Notebook** menu to empty the Trash or resolve sync conflicts.
@@ -185,6 +188,7 @@ Use **File > Profile** to create or switch profiles.
 
 - `src/` — application source (Win32 UI, SQLite store, Markdown, sync, crypto, import/export, PDF export)
 - `resources/` — icon, manifest and Windows resource script
+- `help/` — Windows HTML Help source (`JopXP.hhp`, HTML pages) and the compiled `JopXP.chm`
 - `scripts/build.sh` — build script
 - `tests/` — Windows test programs, Python test runners and fake sync servers
 - `third_party/` — SQLite and md4c
@@ -192,6 +196,8 @@ Use **File > Profile** to create or switch profiles.
 ## Notes and limitations
 
 - The app targets Windows XP and later. It was built and tested with MinGW-w64 under Wine, not on real Windows XP hardware.
+- WYSIWYG editing saves common formatting as Markdown. It checks a round trip before it lets you edit. If the check fails, the view is read-only and a warning bar names the blocks it cannot round-trip. Edit those notes in Editor or Split view.
+- The help file is compiled with `chmcmd` (from Free Pascal). The Windows help window opens under Wine, but Wine does not show its HTML pages in this test setup; it was not tested on real Windows.
 - Cloud sync targets were tested against local fake servers, not live provider accounts.
 - Printing and PDF export use the Win32 RichEdit control. Real printer testing was not done.
 
