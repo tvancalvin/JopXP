@@ -36,6 +36,12 @@ Carefully! These systems no longer get security updates, so maybe don't take you
 
 JopXP is a native 32-bit notes app for Windows XP, Vista and 7. It stores notes in SQLite, edits GitHub-flavoured Markdown, and syncs with Joplin-compatible targets. It uses the Win32 API and RichEdit, so it has no browser engine or .NET dependency.
 
+## Screenshots
+
+| ReactOS | Windows XP |
+| --- | --- |
+| ![JopXP on ReactOS](screenshots/jopxp-reactos.png) | ![JopXP on Windows XP](screenshots/jopxp-windows-xp.png) |
+
 ## Requirements
 
 To build from source on Linux:
