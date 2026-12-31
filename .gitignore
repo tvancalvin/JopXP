@@ -1,0 +1,8 @@
+build/
+dist/
+tmp/
+.freebuff/
+__pycache__/
+*.pyc
+*.o
+*.exe

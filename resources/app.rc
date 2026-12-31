@@ -1,0 +1,30 @@
+#include <windows.h>
+
+101 ICON "resources/app.ico"
+1 24 "resources/app.manifest"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "JopXP project"
+            VALUE "FileDescription", "JopXP - Joplin-compatible notes"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "JopXP"
+            VALUE "LegalCopyright", "JopXP contributors. Open source components under their own licences."
+            VALUE "OriginalFilename", "JopXP.exe"
+            VALUE "ProductName", "JopXP"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
