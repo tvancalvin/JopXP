@@ -182,6 +182,13 @@ Use **File > Profile** to create or switch profiles.
 - Cloud sync targets were tested against local fake servers, not live provider accounts.
 - Printing and PDF export use the Win32 RichEdit control. Real printer testing was not done.
 
+## Support
+
+JopXP is free and made in my spare time. If you want to support it:
+
+- **Cash App:** send money to [$tvancalvin](https://cash.app/$tvancalvin)
+- **Amazon wishlist:** [JopXP wishlist](https://www.amazon.com/hz/wishlist/ls/1COJYG3AO1SXD?ref_=wl_share)
+
 ## Third-party code
 
 - SQLite (public domain)
