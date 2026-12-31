@@ -1,8 +1,40 @@
-# JopXP
+# JopXP 📝🪟
 
-JopXP is a native 32-bit notes app for Windows XP, Vista and 7. It stores notes in SQLite, edits GitHub-flavoured Markdown, and syncs with Joplin-compatible targets.
+*Joplin, but make it 2001.*
 
-It uses the Win32 API and RichEdit, so it has no browser engine or .NET dependency.
+Some people chase the newest hardware. I looked at Windows XP, with its rolling green hill and chunky blue taskbar, and thought, "Yes. This is where I'd like to get some writing done."
+
+There's something peaceful about an older Windows machine. No widgets angling for attention, no news feed, no AI button wanting to "help." Just you, a window, and the faint memory of a startup chime.
+
+There was one problem: I wanted my Joplin notes there too.
+
+So I did the perfectly reasonable thing and started making **JopXP**, a 32-bit Joplin client for **Windows XP, Vista, and 7**.
+
+### The goal
+
+- 🕯️ A relatively distraction-free place to write
+- 🗒️ Joplin on the Windows versions time forgot
+- 💾 32-bit, because old machines deserve nice things
+- 🍄 Room for foraging notes, craft ideas, and 2 a.m. brainstorms
+
+### FAQ
+
+**Why?**
+Because I wanted to.
+
+**No, but really, why?**
+Fewer distractions. More notes. Maximum Luna theme.
+
+**Should I be using Windows XP in the year of our Lord 2026?**
+Carefully! These systems no longer get security updates, so maybe don't take yours on a wild adventure around the internet.
+
+---
+
+*Made by T'Van: forager, DIY crafter, content creator, and apparently now a keeper of vintage operating systems.* 🖖
+
+---
+
+JopXP is a native 32-bit notes app for Windows XP, Vista and 7. It stores notes in SQLite, edits GitHub-flavoured Markdown, and syncs with Joplin-compatible targets. It uses the Win32 API and RichEdit, so it has no browser engine or .NET dependency.
 
 ## Requirements
 
