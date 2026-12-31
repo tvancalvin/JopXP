@@ -133,6 +133,7 @@ The first start creates a sample notebook and notes.
 - **New notebook or tag:** use the **File** or **Notebook** menu.
 - **Search:** `Ctrl+F` or `Ctrl+P`.
 - **Layout:** use **View** to switch between **Editor only**, **Split** and **Viewer only**.
+- **Collapse panels:** click the small arrow at the top right of the notebooks panel or the note list. To expand a panel again, click the arrow on its narrow rail. You can also use **View > Show sidebar** and **View > Show note list**.
 - **Formatting:** use the **Edit** menu, or `Ctrl+B` for bold, `Ctrl+I` for italic and `Ctrl+K` for a link.
 - **Save:** JopXP saves changes automatically. `Ctrl+S` saves immediately.
 - **Attachments:** use **Edit > Attach file...**. Markdown links to resources such as `:/<resource-id>` open the attachment.

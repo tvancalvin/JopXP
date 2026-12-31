@@ -160,6 +160,17 @@ void iconChevron(Graphics& g, float cx, float cy, float s, bool down, const Colo
     else { g.DrawLine(&pen, cx - s * 0.45f, cy - s, cx + s * 0.45f, cy); g.DrawLine(&pen, cx - s * 0.45f, cy + s, cx + s * 0.45f, cy); }
 }
 
+void iconChevronSide(Graphics& g, float cx, float cy, float s, bool pointLeft, const Color& c) {
+    Pen pen(c, 1.5f);
+    if (pointLeft) {
+        g.DrawLine(&pen, cx + s * 0.45f, cy - s, cx - s * 0.45f, cy);
+        g.DrawLine(&pen, cx - s * 0.45f, cy, cx + s * 0.45f, cy + s);
+    } else {
+        g.DrawLine(&pen, cx - s * 0.45f, cy - s, cx + s * 0.45f, cy);
+        g.DrawLine(&pen, cx + s * 0.45f, cy, cx - s * 0.45f, cy + s);
+    }
+}
+
 void iconSearch(Graphics& g, float cx, float cy, float s, const Color& c) {
     Pen pen(c, 1.5f);
     g.DrawEllipse(&pen, cx - s * 0.7f, cy - s * 0.7f, s * 1.15f, s * 1.15f);
@@ -463,12 +474,21 @@ LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_MOUSEMOVE: {
             POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            std::vector<SideItem> list;
-            app->buildSideItems(list);
+            RECT crc; GetClientRect(h, &crc);
+            bool overToggle = app->sidebarCollapsed ||
+                (pt.x >= crc.right - 36 && pt.x <= crc.right - 8 && pt.y >= 4 && pt.y <= 34);
+            if (overToggle != app->sidebarToggleHover) {
+                app->sidebarToggleHover = overToggle;
+                InvalidateRect(h, nullptr, FALSE);
+            }
             int hit = -1;
-            for (size_t i = 0; i < list.size(); ++i) {
-                int y = list[i].y - app->sidebarScroll;
-                if (list[i].kind != SideItem::HeaderOnly && pt.y >= y && pt.y < y + list[i].h) { hit = (int)i; break; }
+            if (!app->sidebarCollapsed) {
+                std::vector<SideItem> list;
+                app->buildSideItems(list);
+                for (size_t i = 0; i < list.size(); ++i) {
+                    int y = list[i].y - app->sidebarScroll;
+                    if (list[i].kind != SideItem::HeaderOnly && pt.y >= y && pt.y < y + list[i].h) { hit = (int)i; break; }
+                }
             }
             if (hit != app->sidebarHover) { app->sidebarHover = hit; InvalidateRect(h, nullptr, FALSE); }
             if (!app->mouseTracking) {
@@ -480,7 +500,11 @@ LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_MOUSELEAVE:
             app->mouseTracking = false;
-            if (app->sidebarHover != -1) { app->sidebarHover = -1; InvalidateRect(h, nullptr, FALSE); }
+            if (app->sidebarHover != -1 || app->sidebarToggleHover) {
+                app->sidebarHover = -1;
+                app->sidebarToggleHover = false;
+                InvalidateRect(h, nullptr, FALSE);
+            }
             break;
     }
     return DefWindowProcW(h, msg, wp, lp);
@@ -763,6 +787,8 @@ void JopApp::loadSettings() {
     showCounts = store.getIntSetting(L"ui.showCounts", 1) != 0;
     sortBy = store.getSetting(L"ui.sortBy", L"updated");
     sortDesc = store.getIntSetting(L"ui.sortDesc", 1) != 0;
+    sidebarCollapsed = store.getIntSetting(L"ui.sidebarCollapsed", 0) != 0;
+    listCollapsed = store.getIntSetting(L"ui.listCollapsed", 0) != 0;
 }
 
 void JopApp::createWindows() {
@@ -949,6 +975,11 @@ Layout JopApp::getLayout() const {
     L.sidebarW = w >= 1150 ? 210 : (w >= 1024 ? 190 : 180);
     L.listW = w >= 1150 ? 290 : (w >= 1024 ? 255 : 240);
     if (w - L.sidebarW - L.listW < 500) { L.sidebarW = 172; L.listW = 224; }
+    L.sidebarCollapsed = sidebarCollapsed;
+    L.listCollapsed = listCollapsed;
+    const int railW = 34;
+    if (L.sidebarCollapsed) L.sidebarW = railW;
+    if (L.listCollapsed) L.listW = railW;
     L.editorX = L.sidebarW + L.listW;
     L.paneW = std::max(0, w - L.editorX);
     L.listHeaderH = 54; L.toolbarH = 42; L.noteHeaderH = 86 + L.toolbarH;
@@ -963,7 +994,10 @@ Layout JopApp::getLayout() const {
 
     L.sidebar = { 0, L.contentTop, L.sidebarW - 1, L.contentBottom };
     L.listHeader = { L.sidebarW, L.contentTop, L.sidebarW + L.listW - 1, L.contentTop + L.listHeaderH };
-    L.sortButton = { L.sidebarW + L.listW - 112, L.contentTop + 14, L.sidebarW + L.listW - 12, L.contentTop + 42 };
+    L.listToggle = L.listCollapsed
+        ? RECT{ L.sidebarW + 5, L.contentTop + 6, L.sidebarW + 29, L.contentTop + 30 }
+        : RECT{ L.sidebarW + L.listW - 36, L.contentTop + 14, L.sidebarW + L.listW - 10, L.contentTop + 40 };
+    L.sortButton = { L.sidebarW + L.listW - 142, L.contentTop + 14, L.sidebarW + L.listW - 42, L.contentTop + 42 };
     L.list = { L.sidebarW, L.contentTop + L.listHeaderH, L.sidebarW + L.listW - 1, L.contentBottom };
     L.editorPane = { L.editorX, L.contentTop, w, L.contentBottom };
     L.titleEdit = { L.editorX + 24, L.contentTop + 12, L.editorX + L.paneW - 24 - 112, L.contentTop + 48 };
@@ -1017,7 +1051,7 @@ void JopApp::layoutChildren() {
         else SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
     place(sidebar, L.sidebar, true);
-    place(noteList, L.list, true);
+    place(noteList, L.list, !L.listCollapsed);
     bool noteVisible = hasNote;
     place(titleEdit, L.titleEdit, noteVisible);
     bool editorVisible = noteVisible && layoutMode != 2;
@@ -1034,6 +1068,25 @@ void JopApp::layoutChildren() {
     int sbMax = sidebarMaxScroll(std::max(0, (int)(L.sidebar.bottom - L.sidebar.top)));
     if (sidebarScroll > sbMax) sidebarScroll = sbMax;
     if (sidebarScroll < 0) sidebarScroll = 0;
+}
+
+void JopApp::toggleSidebar() {
+    sidebarCollapsed = !sidebarCollapsed;
+    store.setIntSetting(L"ui.sidebarCollapsed", sidebarCollapsed ? 1 : 0);
+    sidebarHover = -1;
+    sidebarToggleHover = false;
+    if (sidebarCollapsed) sidebarScroll = 0;
+    layoutChildren();
+    if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void JopApp::toggleNoteList() {
+    listCollapsed = !listCollapsed;
+    store.setIntSetting(L"ui.listCollapsed", listCollapsed ? 1 : 0);
+    listHover = -1;
+    layoutChildren();
+    InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 // ============================================================================
@@ -1138,10 +1191,25 @@ void JopApp::paintTopbar(Graphics& g, const Layout& L) {
 }
 
 void JopApp::paintListHeader(Graphics& g, const Layout& L) {
+    if (L.listCollapsed) {
+        bool hov = PtInRect(&L.listToggle, mouse) != FALSE;
+        if (hov) fillRound(g, RectF((float)L.listToggle.left, (float)L.listToggle.top, (float)(L.listToggle.right - L.listToggle.left), (float)(L.listToggle.bottom - L.listToggle.top)), 6.0f, GC(CL_HOVER));
+        float cx = (L.listToggle.left + L.listToggle.right) / 2.0f;
+        float cy = (L.listToggle.top + L.listToggle.bottom) / 2.0f;
+        iconChevronSide(g, cx, cy, 4.0f, false, GC(hov ? CL_ACCENT_DARK : CL_MUTED));
+        // Small list icon below the expand button.
+        float lx = (L.listHeader.left + L.listHeader.right) / 2.0f;
+        float ly = (float)L.listHeader.bottom + 18.0f;
+        Pen lp(GC(CL_FAINT), 1.4f);
+        g.DrawLine(&lp, lx - 7.0f, ly - 5.0f, lx + 7.0f, ly - 5.0f);
+        g.DrawLine(&lp, lx - 7.0f, ly, lx + 7.0f, ly);
+        g.DrawLine(&lp, lx - 7.0f, ly + 5.0f, lx + 3.0f, ly + 5.0f);
+        return;
+    }
     int x = L.sidebarW + 16;
     int y = L.listHeader.top;
     std::wstring title = currentViewTitle();
-    txt(g, title, fH2, RectF((float)x, (float)y + 9.0f, (float)(L.listW - 130), 24.0f), GC(CL_TEXT), 0, true, true);
+    txt(g, title, fH2, RectF((float)x, (float)y + 9.0f, (float)std::max(40, L.listW - 170), 24.0f), GC(CL_TEXT), 0, true, true);
     int count = (int)items.size();
     std::wstring sub;
     if (view == ViewKind::Search) sub = util::format(L"%d %s for \"%s\"", count, count == 1 ? L"result" : L"results", searchText.c_str());
@@ -1155,6 +1223,13 @@ void JopApp::paintListHeader(Graphics& g, const Layout& L) {
     std::wstring sortLabel = sortBy == L"title" ? L"Title" : (sortBy == L"created" ? L"Created" : L"Updated");
     txt(g, L"Sort: " + sortLabel, fTiny, RectF((float)L.sortButton.left + 6.0f, (float)L.sortButton.top, 80.0f, 26.0f), GC(CL_MUTED), 2, true, true);
     iconChevron(g, (float)L.sortButton.right - 10.0f, (float)L.sortButton.top + 13.0f, 3.2f, true, GC(CL_MUTED));
+
+    // Collapse note list button.
+    bool hovToggle = PtInRect(&L.listToggle, mouse) != FALSE;
+    if (hovToggle) fillRound(g, RectF((float)L.listToggle.left, (float)L.listToggle.top, (float)(L.listToggle.right - L.listToggle.left), (float)(L.listToggle.bottom - L.listToggle.top)), 6.0f, GC(CL_HOVER));
+    float tcx = (L.listToggle.left + L.listToggle.right) / 2.0f;
+    float tcy = (L.listToggle.top + L.listToggle.bottom) / 2.0f;
+    iconChevronSide(g, tcx, tcy, 4.0f, true, GC(hovToggle ? CL_ACCENT_DARK : CL_MUTED));
 }
 
 void JopApp::paintStatus(Graphics& g, const Layout& L) {
@@ -1340,6 +1415,17 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
         g.Clear(GC(CL_SIDEBAR));
+        if (sidebarCollapsed) {
+            int rw = rc.right;
+            if (sidebarToggleHover) fillRound(g, RectF(4.0f, 6.0f, (float)rw - 8.0f, 26.0f), 6.0f, GC(CL_HOVER));
+            iconChevronSide(g, rw / 2.0f, 19.0f, 4.0f, false, GC(sidebarToggleHover ? CL_ACCENT_DARK : CL_MUTED));
+            iconNotebook(g, RectF(((float)rw - 16.0f) / 2.0f, 44.0f, 16.0f, 15.0f), GC(CL_MUTED), false);
+            BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+            return;
+        }
         std::vector<SideItem> list;
         buildSideItems(list);
         int w = rc.right, vh = rc.bottom;
@@ -1398,6 +1484,10 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
             float thumbY = trackY + (trackH - thumbH) * (float)sidebarScroll / maxScroll;
             fillRound(g, RectF((float)w - 8.0f, thumbY, 5.0f, thumbH), 2.5f, Color(255, 148, 163, 184));
         }
+        // Collapse sidebar button in the header corner.
+        RECT tb = { w - 36, 4, w - 8, 34 };
+        if (sidebarToggleHover) fillRound(g, RectF((float)tb.left, (float)tb.top, (float)(tb.right - tb.left), (float)(tb.bottom - tb.top)), 6.0f, GC(CL_HOVER));
+        iconChevronSide(g, (tb.left + tb.right) / 2.0f, (tb.top + tb.bottom) / 2.0f, 4.0f, true, GC(sidebarToggleHover ? CL_ACCENT_DARK : CL_MUTED));
     }
     BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
     SelectObject(mem, old);
@@ -1406,6 +1496,14 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
 }
 
 void JopApp::onSidebarClick(int x, int y, bool rightButton) {
+    RECT wrc; GetClientRect(sidebar, &wrc);
+    if (!rightButton) {
+        if (sidebarCollapsed || (x >= wrc.right - 36 && x <= wrc.right - 8 && y >= 4 && y <= 34)) {
+            toggleSidebar();
+            return;
+        }
+    }
+    if (sidebarCollapsed) return;
     std::vector<SideItem> list;
     buildSideItems(list);
     int cy = y + sidebarScroll;
@@ -1446,6 +1544,7 @@ void JopApp::onSidebarClick(int x, int y, bool rightButton) {
 }
 
 void JopApp::onSidebarWheel(int delta) {
+    if (sidebarCollapsed) return;
     RECT rc; GetClientRect(sidebar, &rc);
     int maxS = sidebarMaxScroll(rc.bottom);
     sidebarScroll -= (delta / 120) * 60;
@@ -2380,6 +2479,9 @@ HMENU JopApp::buildMainMenu() const {
     AppendMenuW(viewM, MF_STRING | (layoutMode == 1 ? MF_CHECKED : 0), CMD_LAYOUT_SPLIT, L"Split");
     AppendMenuW(viewM, MF_STRING | (layoutMode == 2 ? MF_CHECKED : 0), CMD_LAYOUT_VIEWER, L"Viewer only");
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(viewM, MF_STRING | (!sidebarCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_SIDEBAR, L"Show sidebar");
+    AppendMenuW(viewM, MF_STRING | (!listCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_LIST, L"Show note list");
+    AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
     addMenuItem(viewM, CMD_FOCUS_SEARCH, L"Search notes\tCtrl+F");
     addMenuItem(viewM, CMD_FOCUS_EDITOR, L"Focus editor");
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
@@ -2663,6 +2765,8 @@ void JopApp::executeCommand(int cmd) {
         case CMD_LAYOUT_EDITOR: if (layoutMode != 0) { layoutMode = 0; store.setIntSetting(L"editor.layout", 0); layoutChildren(); previewDirty = true; InvalidateRect(hwnd, nullptr, FALSE); } break;
         case CMD_LAYOUT_SPLIT: if (layoutMode != 1) { layoutMode = 1; store.setIntSetting(L"editor.layout", 1); layoutChildren(); renderPreview(); InvalidateRect(hwnd, nullptr, FALSE); } break;
         case CMD_LAYOUT_VIEWER: if (layoutMode != 2) { layoutMode = 2; store.setIntSetting(L"editor.layout", 2); layoutChildren(); renderPreview(); InvalidateRect(hwnd, nullptr, FALSE); } break;
+        case CMD_TOGGLE_SIDEBAR: toggleSidebar(); break;
+        case CMD_TOGGLE_LIST: toggleNoteList(); break;
         case CMD_FORMAT_BOLD: applyToolbarCommand(CMD_FORMAT_BOLD); break;
         case CMD_FORMAT_ITALIC: applyToolbarCommand(CMD_FORMAT_ITALIC); break;
         case CMD_FORMAT_STRIKE: applyToolbarCommand(CMD_FORMAT_STRIKE); break;

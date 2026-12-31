@@ -95,6 +95,8 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 CheckMenuItem(menu, CMD_LAYOUT_EDITOR, MF_BYCOMMAND | (app->layoutMode == 0 ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_LAYOUT_SPLIT, MF_BYCOMMAND | (app->layoutMode == 1 ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_LAYOUT_VIEWER, MF_BYCOMMAND | (app->layoutMode == 2 ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_TOGGLE_SIDEBAR, MF_BYCOMMAND | (!app->sidebarCollapsed ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_TOGGLE_LIST, MF_BYCOMMAND | (!app->listCollapsed ? MF_CHECKED : MF_UNCHECKED));
             }
             return 0;
         }
@@ -190,6 +192,11 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (hit(L.btnNew)) { app->newNote(); return 0; }
             if (hit(L.btnSync)) { app->syncNow(); return 0; }
+            if (hit(L.listToggle)) { app->toggleNoteList(); return 0; }
+            if (L.listCollapsed && pt.x >= L.listHeader.left && pt.x <= L.listHeader.right && pt.y >= L.listHeader.top && pt.y <= L.list.bottom) {
+                app->toggleNoteList();
+                return 0;
+            }
             if (hit(L.sortButton)) { app->openSortMenu(); return 0; }
 
             if (app->hasNote) {

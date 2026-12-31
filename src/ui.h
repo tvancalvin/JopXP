@@ -72,6 +72,8 @@ enum CommandId {
     CMD_HELP_SHORTCUTS,
     CMD_ABOUT,
     CMD_FOCUS_EDITOR,
+    CMD_TOGGLE_SIDEBAR,
+    CMD_TOGGLE_LIST,
     CMD_OPEN_DATA_FOLDER
 };
 
@@ -96,6 +98,7 @@ struct Layout {
     RECT sidebar = {};
     RECT listHeader = {};
     RECT sortButton = {};
+    RECT listToggle = {};
     RECT list = {};
     RECT editorPane = {};
     RECT titleEdit = {};
@@ -116,6 +119,7 @@ struct Layout {
     int sidebarW = 210, listW = 285, listHeaderH = 54, noteHeaderH = 126, toolbarH = 42;
     int editorX = 0, paneW = 0;
     bool splitVisible = false;
+    bool sidebarCollapsed = false, listCollapsed = false;
 };
 
 struct PreviewLink {
@@ -167,9 +171,12 @@ struct JopApp {
     bool confirmDelete = true;
     bool restoreSelection = true;
     bool showCounts = true;
+    bool sidebarCollapsed = false;
+    bool listCollapsed = false;
 
     int sidebarScroll = 0;
     int sidebarHover = -1;
+    bool sidebarToggleHover = false;
     int listHover = -1;
     int64_t lastAutoTry = 0;
 
@@ -226,6 +233,8 @@ struct JopApp {
 
     Layout getLayout() const;
     void layoutChildren();
+    void toggleSidebar();
+    void toggleNoteList();
 
     // Painting (ui.cpp)
     void paint(HDC hdc);
