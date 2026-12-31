@@ -459,7 +459,6 @@ LRESULT CALLBACK SearchSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     JopApp* app = AppFrom(h);
     if (msg == WM_KEYDOWN && app) {
         if (wp == VK_ESCAPE) {
-            app->searchText.clear();
             SetWindowTextW(app->searchEdit, L"");
             app->applySearchFromEdit();
             SetFocus(app->noteList);

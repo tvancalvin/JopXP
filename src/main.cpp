@@ -220,7 +220,6 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             // Top bar.
             if (hit(L.searchBox)) {
                 if (hit(L.searchClear) && !app->searchText.empty()) {
-                    app->searchText.clear();
                     SetWindowTextW(app->searchEdit, L"");
                     app->applySearchFromEdit();
                 }
