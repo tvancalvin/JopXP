@@ -276,6 +276,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (wp == TIMER_MINUTE) {
                 app->checkReminders();
+                app->backupTick();
                 if (app->noteList) InvalidateRect(app->noteList, nullptr, FALSE);
                 if (app->sidebar) InvalidateRect(app->sidebar, nullptr, FALSE);
                 InvalidateRect(h, nullptr, FALSE);
@@ -443,6 +444,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     UpdateWindow(app.hwnd);
     if (app.noteList) SetFocus(app.noteList);
     app.checkReminders();
+    app.backupTick();
 
     ACCEL accels[] = {
         { FVIRTKEY | FCONTROL, 'N', CMD_NEW_NOTE },

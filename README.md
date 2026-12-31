@@ -90,6 +90,9 @@ python3 tests/test_sync_targets.py
 
 # Joplin crypto interoperability
 python3 tests/test_crypto_interop.py
+
+# Full-text search, paging, backups and large attachments
+python3 tests/test_backup_search.py
 ```
 
 Markdown and rich-text tests:
@@ -131,7 +134,7 @@ The first start creates a sample notebook and notes.
 
 - **New note:** `Ctrl+N`, or right-click a notebook and choose **New note**.
 - **New notebook or tag:** use the **File** or **Notebook** menu.
-- **Search:** `Ctrl+F` or `Ctrl+P`.
+- **Search:** `Ctrl+F` or `Ctrl+P`. Search uses a full-text index. It supports words, prefixes, quoted phrases, `title:`, `body:`, `tag:`, `notebook:` and filters such as `is:todo`. Long note lists load in parts as you scroll.
 - **Layout:** use **View** to switch between **Editor only**, **Split** and **Viewer only**.
 - **Collapse panels:** click the small arrow at the top right of the notebooks panel or the note list. To expand a panel again, click the arrow on its narrow rail. You can also use **View > Show sidebar** and **View > Show note list**.
 - **Formatting:** use the **Edit** menu, or `Ctrl+B` for bold, `Ctrl+I` for italic and `Ctrl+K` for a link.
@@ -157,6 +160,16 @@ Use **File > Export** to export JEX, Markdown, HTML pages or the current note as
 Passwords and tokens are stored with Windows DPAPI. Self-signed HTTPS certificates are off by default; enable **Allow self-signed HTTPS certificates** only if you need it.
 
 To encrypt notes and attachments on the sync target, enable **Encrypt notes on the sync target (end-to-end encryption)** and set an encryption password. The first device creates the master key. Other devices need the same sync target and encryption password.
+
+### Backups
+
+JopXP can back up the notes database automatically. Open **File > Settings... > Backups** to change the schedule and the number of copies to keep.
+
+- By default, JopXP makes a backup at startup and then once every 24 hours. It keeps the last 10 backups.
+- Backups are SQLite files in the `backups` folder inside the data folder.
+- Click **Back up now** to make a copy immediately.
+- Choose a backup and click **Restore selected...** to restore it. JopXP saves the current database first, then reloads the notes.
+- Backups contain notes, notebooks, tags and settings. Attachments stay in the `resources` folder and are not copied into backup files.
 
 ### Data folder and profiles
 

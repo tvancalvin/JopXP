@@ -40,7 +40,7 @@ def build():
             raise SystemExit('compile failed: ' + src)
     if not os.path.exists(os.path.join(OBJ, 'sqlite3.o')):
         rc, log = run(['i686-w64-mingw32-gcc', '-O2', '-c', 'third_party/sqlite/sqlite3.c', '-o', os.path.join(OBJ, 'sqlite3.o'),
-                       '-DSQLITE_THREADSAFE=1', '-DSQLITE_OS_WIN=1', '-DSQLITE_OMIT_LOAD_EXTENSION', '-DSQLITE_DQS=0', '-w'], timeout=300)
+                       '-DSQLITE_THREADSAFE=1', '-DSQLITE_OS_WIN=1', '-DSQLITE_OMIT_LOAD_EXTENSION', '-DSQLITE_DQS=0', '-DSQLITE_ENABLE_FTS5', '-w'], timeout=300)
         if rc:
             print(log)
             raise SystemExit('compile failed: sqlite3')

@@ -155,6 +155,7 @@ struct JopApp {
     std::vector<Folder> folders;
     std::vector<Tag> tags;
     std::vector<Note> items;
+    int totalNotes = 0;
     std::set<std::wstring> collapsed;
 
     std::wstring currentNoteId;
@@ -235,6 +236,11 @@ struct JopApp {
     void layoutChildren();
     void toggleSidebar();
     void toggleNoteList();
+    void loadMoreNotes();
+    void maybeLoadMoreNotes();
+    bool backupNow(std::wstring* err = nullptr);
+    bool backupTick();
+    bool restoreBackupFrom(const std::wstring& path, std::wstring* err = nullptr);
 
     // Painting (ui.cpp)
     void paint(HDC hdc);

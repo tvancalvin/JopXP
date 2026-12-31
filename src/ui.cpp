@@ -435,6 +435,7 @@ LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 app->paintEmptyList(dc, rc);
                 ReleaseDC(h, dc);
             }
+            app->maybeLoadMoreNotes();
             return r;
         }
         case WM_ERASEBKGND: {
@@ -447,7 +448,9 @@ LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 1;
         }
     }
-    return CallWindowProcW(g_origListProc, h, msg, wp, lp);
+    LRESULT r = CallWindowProcW(g_origListProc, h, msg, wp, lp);
+    if (msg == WM_VSCROLL || msg == WM_MOUSEWHEEL || msg == WM_KEYDOWN) app->maybeLoadMoreNotes();
+    return r;
 }
 
 LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -1089,6 +1092,42 @@ void JopApp::toggleNoteList() {
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
+bool JopApp::backupNow(std::wstring* err) {
+    int keep = std::max(1, std::min(50, store.getIntSetting(L"backup.keep", 10)));
+    if (!store.backupNow(L"jopxp-backup-", keep, err)) return false;
+    store.setSetting(L"backup.last", util::format(L"%lld", (long long)util::nowMs()));
+    return true;
+}
+
+bool JopApp::backupTick() {
+    if (store.getIntSetting(L"backup.auto", 1) == 0) return false;
+    int hours = std::max(1, std::min(720, store.getIntSetting(L"backup.intervalHours", 24)));
+    int64_t now = util::nowMs();
+    int64_t last = _wtoi64(store.getSetting(L"backup.last", L"0").c_str());
+    if (last > 0 && now >= last && now - last < (int64_t)hours * 3600000LL) return false;
+    int64_t attempt = _wtoi64(store.getSetting(L"backup.lastAttempt", L"0").c_str());
+    if (attempt > 0 && now >= attempt && now - attempt < 600000LL) return false;
+    store.setSetting(L"backup.lastAttempt", util::format(L"%lld", (long long)now));
+    std::wstring err;
+    if (!backupNow(&err)) {
+        util::logLine(L"Automatic backup failed: " + err);
+        return false;
+    }
+    util::logLine(L"Automatic backup created.");
+    return true;
+}
+
+bool JopApp::restoreBackupFrom(const std::wstring& path, std::wstring* err) {
+    if (dirty && hasNote) commitEditor(false);
+    if (!store.restoreBackup(path, err)) return false;
+    applySettings();
+    refreshAll(true, true);
+    layoutChildren();
+    updateWindowTitle();
+    InvalidateRect(hwnd, nullptr, FALSE);
+    return true;
+}
+
 // ============================================================================
 // Painting helpers / top bar / status
 // ============================================================================
@@ -1210,7 +1249,7 @@ void JopApp::paintListHeader(Graphics& g, const Layout& L) {
     int y = L.listHeader.top;
     std::wstring title = currentViewTitle();
     txt(g, title, fH2, RectF((float)x, (float)y + 9.0f, (float)std::max(40, L.listW - 170), 24.0f), GC(CL_TEXT), 0, true, true);
-    int count = (int)items.size();
+    int count = totalNotes;
     std::wstring sub;
     if (view == ViewKind::Search) sub = util::format(L"%d %s for \"%s\"", count, count == 1 ? L"result" : L"results", searchText.c_str());
     else sub = ui::formatCount(count, L"note", L"notes");
@@ -1900,7 +1939,9 @@ void JopApp::refreshAll(bool keepNote, bool reloadCurrent) {
 
 void JopApp::refreshNoteList(bool reloadCurrent) {
     if (!noteList) return;
-    items = store.notes(currentQuery());
+    const int pageSize = 100;
+    items = store.notes(currentQuery(), pageSize, 0);
+    totalNotes = store.countNotes(currentQuery());
     SendMessageW(noteList, WM_SETREDRAW, FALSE, 0);
     SendMessageW(noteList, LB_RESETCONTENT, 0, 0);
     for (size_t i = 0; i < items.size(); ++i) {
@@ -1927,6 +1968,35 @@ void JopApp::refreshNoteList(bool reloadCurrent) {
         clearSelectedNote();
     }
     updateWindowTitle();
+}
+
+void JopApp::loadMoreNotes() {
+    if (!noteList) return;
+    if ((int)items.size() >= totalNotes || items.empty()) return;
+    const int pageSize = 100;
+    std::vector<Note> more = store.notes(currentQuery(), pageSize, (int)items.size());
+    if (more.empty()) {
+        totalNotes = (int)items.size();
+        return;
+    }
+    SendMessageW(noteList, WM_SETREDRAW, FALSE, 0);
+    for (const Note& n : more) {
+        int index = (int)items.size();
+        items.push_back(n);
+        SendMessageW(noteList, LB_ADDSTRING, 0, (LPARAM)(INT_PTR)index);
+    }
+    SendMessageW(noteList, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(noteList, nullptr, FALSE);
+}
+
+void JopApp::maybeLoadMoreNotes() {
+    if (!noteList || listCollapsed) return;
+    if ((int)items.size() >= totalNotes || items.empty()) return;
+    int top = (int)SendMessageW(noteList, LB_GETTOPINDEX, 0, 0);
+    RECT rc; GetClientRect(noteList, &rc);
+    int rowH = 96;
+    int visible = std::max(1, (int)(rc.bottom - rc.top) / rowH);
+    if (top + visible + 5 >= (int)items.size()) loadMoreNotes();
 }
 
 void JopApp::selectView(ViewKind kind, const std::wstring& arg) {

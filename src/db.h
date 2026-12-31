@@ -55,6 +55,12 @@ struct NoteQuery {
     bool desc = true;
 };
 
+struct BackupInfo {
+    std::wstring name, path;
+    int64_t size = 0;
+    int64_t modified = 0;
+};
+
 struct Stats {
     int notes = 0, folders = 0, tags = 0, resources = 0;
     int trash = 0, favorites = 0, conflicts = 0, todos = 0;
@@ -90,7 +96,7 @@ public:
     std::vector<std::wstring> descendantFolders(const std::wstring& id) const;
 
     // Notes
-    std::vector<Note> notes(const NoteQuery& q) const;
+    std::vector<Note> notes(const NoteQuery& q, int limit = 0, int offset = 0) const;
     int countNotes(const NoteQuery& q) const;
     Note note(const std::wstring& id) const;
     std::vector<Note> allNotes() const;
@@ -137,6 +143,12 @@ public:
 
     // Local manual note order (not synced)
     bool setCustomOrder(const std::vector<std::wstring>& noteIds);
+
+    // Local database backups
+    std::wstring backupDir() const { return dataDir_.empty() ? L"" : util::joinPath(dataDir_, L"backups"); }
+    std::vector<BackupInfo> listBackups() const;
+    bool backupNow(const std::wstring& prefix = L"jopxp-backup-", int keep = 10, std::wstring* err = nullptr);
+    bool restoreBackup(const std::wstring& path, std::wstring* err = nullptr);
 
     // History
     std::vector<Revision> revisions(const std::wstring& noteId) const;

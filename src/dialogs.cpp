@@ -203,7 +203,7 @@ void registerOnce(const wchar_t* name, WNDPROC proc) {
 // Settings dialog
 // ============================================================================
 
-enum { PAGE_GENERAL = 0, PAGE_SYNC = 1, PAGE_APPEARANCE = 2, PAGE_ABOUT = 3 };
+enum { PAGE_GENERAL = 0, PAGE_SYNC = 1, PAGE_APPEARANCE = 2, PAGE_BACKUP = 3, PAGE_ABOUT = 4 };
 
 struct SettingsState {
     JopApp* app = nullptr;
@@ -230,6 +230,8 @@ struct SettingsState {
     HWND e2eeCheck = nullptr, e2eePass = nullptr;
     HWND confirm = nullptr, restore = nullptr;
     HWND editorSize = nullptr, previewSize = nullptr, counts = nullptr, resetAppearance = nullptr;
+    HWND backupAuto = nullptr, backupInterval = nullptr, backupKeep = nullptr, backupNowBtn = nullptr, backupRestoreBtn = nullptr, backupOpenBtn = nullptr, backupList = nullptr;
+    std::vector<std::wstring> backupListPaths;
     HWND openData = nullptr;
     bool built = false;
     // Values for each sync target so switching the combo box does not lose edits.
@@ -270,7 +272,9 @@ const int ID_TARGET = 3001, ID_URL = 3002, ID_USER = 3003, ID_PASS = 3004, ID_FO
           ID_AUTOSYNC = 3007, ID_TEST = 3008, ID_BROWSE = 3009, ID_SYNCNOW = 3010, ID_ALLOWSELF = 3011,
           ID_E2EE = 3012, ID_E2EEPASS = 3013, ID_EXTRA1 = 3014, ID_EXTRA2 = 3015, ID_PATHSYLE = 3016,
           ID_CONFIRM = 3021, ID_RESTORE = 3022, ID_EDITORSIZE = 3031, ID_PREVIEWSIZE = 3032, ID_COUNTS = 3033,
-          ID_RESETAPPEAR = 3034, ID_OPENDATA = 3041, ID_NAV_BASE = 3060;
+          ID_RESETAPPEAR = 3034, ID_OPENDATA = 3041, ID_BACKUPAUTO = 3051, ID_BACKUPINTERVAL = 3052,
+          ID_BACKUPKEEP = 3053, ID_BACKUPNOW = 3054, ID_BACKUPRESTORE = 3055, ID_BACKUPOPEN = 3056,
+          ID_BACKUPLIST = 3057, ID_NAV_BASE = 3060;
 
 struct SyncFieldDef { HWND ctrl; const wchar_t* label; };
 const int SYNC_FIELD_Y = 154, SYNC_FIELD_PITCH = 38;
@@ -382,6 +386,10 @@ void settingsLayoutPage(SettingsState* st) {
     show(st->confirm, st->page == PAGE_GENERAL); show(st->restore, st->page == PAGE_GENERAL);
     show(st->editorSize, st->page == PAGE_APPEARANCE); show(st->previewSize, st->page == PAGE_APPEARANCE);
     show(st->counts, st->page == PAGE_APPEARANCE); show(st->resetAppearance, st->page == PAGE_APPEARANCE);
+    bool backupPage = st->page == PAGE_BACKUP;
+    show(st->backupAuto, backupPage); show(st->backupInterval, backupPage); show(st->backupKeep, backupPage);
+    show(st->backupNowBtn, backupPage); show(st->backupRestoreBtn, backupPage); show(st->backupOpenBtn, backupPage);
+    show(st->backupList, backupPage);
     show(st->openData, st->page == PAGE_ABOUT);
 
     if (syncPage) {
@@ -404,14 +412,51 @@ void settingsLayoutPage(SettingsState* st) {
         MoveWindow(st->counts, x0, 198, rw, 22, TRUE);
         MoveWindow(st->resetAppearance, x0, 240, 150, 28, TRUE);
     }
+    if (st->page == PAGE_BACKUP) {
+        MoveWindow(st->backupAuto, x0, 112, rw, 22, TRUE);
+        MoveWindow(st->backupInterval, x0 + 230, 144, 60, 22, TRUE);
+        MoveWindow(st->backupKeep, x0 + 230, 176, 60, 22, TRUE);
+        MoveWindow(st->backupNowBtn, x0, 214, 112, 28, TRUE);
+        MoveWindow(st->backupRestoreBtn, x0 + 122, 214, 150, 28, TRUE);
+        MoveWindow(st->backupOpenBtn, x0 + 282, 214, 150, 28, TRUE);
+        MoveWindow(st->backupList, x0, 256, rw, 170, TRUE);
+    }
     if (st->page == PAGE_ABOUT) {
         MoveWindow(st->openData, x0, h - 148, 150, 28, TRUE);
     }
 }
 
+void refreshBackupList(SettingsState* st) {
+    if (!st || !st->backupList) return;
+    st->backupListPaths.clear();
+    SendMessageW(st->backupList, LB_RESETCONTENT, 0, 0);
+    auto list = st->app->store.listBackups();
+    for (const auto& b : list) {
+        st->backupListPaths.push_back(b.path);
+        std::wstring line = b.name + L"    " + util::humanSize(b.size) + L"    " + util::formatDateTime(b.modified, true, true);
+        SendMessageW(st->backupList, LB_ADDSTRING, 0, (LPARAM)line.c_str());
+    }
+    if (!list.empty()) SendMessageW(st->backupList, LB_SETCURSEL, 0, 0);
+}
+
+void saveBackupSettings(SettingsState* st) {
+    if (!st || !st->app || !st->backupAuto) return;
+    Store& S = st->app->store;
+    S.setIntSetting(L"backup.auto", SendMessageW(st->backupAuto, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
+    int hours = _wtoi(util::trim(getText(st->backupInterval)).c_str());
+    if (hours < 1) hours = 1;
+    if (hours > 720) hours = 720;
+    int keep = _wtoi(util::trim(getText(st->backupKeep)).c_str());
+    if (keep < 1) keep = 1;
+    if (keep > 50) keep = 50;
+    S.setIntSetting(L"backup.intervalHours", hours);
+    S.setIntSetting(L"backup.keep", keep);
+}
+
 void settingsPageFromNav(SettingsState* st, int page) {
     st->page = page;
     settingsLayoutPage(st);
+    if (page == PAGE_BACKUP) refreshBackupList(st);
     InvalidateRect(st->hwnd, nullptr, FALSE);
 }
 
@@ -533,6 +578,7 @@ bool saveSettingsFromUi(SettingsState* st, bool requestSync) {
     S.setIntSetting(L"ui.confirmDelete", SendMessageW(st->confirm, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
     S.setIntSetting(L"ui.restoreSelection", SendMessageW(st->restore, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
     S.setIntSetting(L"ui.showCounts", SendMessageW(st->counts, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
+    saveBackupSettings(st);
 
     int es = _wtoi(util::trim(getText(st->editorSize)).c_str());
     if (es < 8) es = 8;
@@ -694,6 +740,15 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(st->counts, BM_SETCHECK, S.getIntSetting(L"ui.showCounts", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
             st->resetAppearance = mk(L"BUTTON", L"Reset to defaults", WS_TABSTOP | BS_PUSHBUTTON, 184, 240, 150, 28, ID_RESETAPPEAR);
 
+            st->backupAuto = mk(L"BUTTON", L"Back up the database automatically", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 112, 420, 22, ID_BACKUPAUTO);
+            SendMessageW(st->backupAuto, BM_SETCHECK, S.getIntSetting(L"backup.auto", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
+            st->backupInterval = mk(L"EDIT", util::format(L"%d", std::max(1, S.getIntSetting(L"backup.intervalHours", 24))), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 144, 60, 22, ID_BACKUPINTERVAL);
+            st->backupKeep = mk(L"EDIT", util::format(L"%d", std::max(1, S.getIntSetting(L"backup.keep", 10))), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 176, 60, 22, ID_BACKUPKEEP);
+            st->backupNowBtn = mk(L"BUTTON", L"Back up now", WS_TABSTOP | BS_PUSHBUTTON, 184, 214, 112, 28, ID_BACKUPNOW);
+            st->backupRestoreBtn = mk(L"BUTTON", L"Restore selected...", WS_TABSTOP | BS_PUSHBUTTON, 306, 214, 150, 28, ID_BACKUPRESTORE);
+            st->backupOpenBtn = mk(L"BUTTON", L"Open backups folder", WS_TABSTOP | BS_PUSHBUTTON, 466, 214, 150, 28, ID_BACKUPOPEN);
+            st->backupList = mk(L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, 184, 256, 460, 170, ID_BACKUPLIST);
+
             st->openData = mk(L"BUTTON", L"Open data folder", WS_TABSTOP | BS_PUSHBUTTON, 184, 300, 150, 28, ID_OPENDATA);
 
             RECT rc; GetClientRect(h, &rc);
@@ -704,6 +759,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             st->built = true;
             st->page = PAGE_GENERAL;
             settingsLayoutPage(st);
+            refreshBackupList(st);
             return 0;
         }
         case WM_COMMAND: {
@@ -743,6 +799,54 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (id == ID_OPENDATA) {
                 ShellExecuteW(h, L"open", st->app->dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                return 0;
+            }
+            if (id == ID_BACKUPNOW) {
+                saveBackupSettings(st);
+                std::wstring err;
+                bool ok = false;
+                {
+                    WaitCursor wait;
+                    ok = st->app->backupNow(&err);
+                }
+                if (ok) {
+                    refreshBackupList(st);
+                    InvalidateRect(h, nullptr, FALSE);
+                    MessageBoxW(h, L"Backup created.", L"Backups", MB_OK | MB_ICONINFORMATION);
+                } else {
+                    MessageBoxW(h, (L"Could not create the backup.\n\n" + err).c_str(), L"Backups", MB_OK | MB_ICONERROR);
+                }
+                return 0;
+            }
+            if (id == ID_BACKUPRESTORE || (id == ID_BACKUPLIST && code == LBN_DBLCLK)) {
+                int sel = (int)SendMessageW(st->backupList, LB_GETCURSEL, 0, 0);
+                if (sel < 0 || sel >= (int)st->backupListPaths.size()) {
+                    MessageBoxW(h, L"Choose a backup from the list first.", L"Backups", MB_OK | MB_ICONINFORMATION);
+                    return 0;
+                }
+                std::wstring path = st->backupListPaths[sel];
+                std::wstring msg = L"Restore \"" + util::baseName(path) + L"\"?\n\nJopXP saves a copy of the current database in the backups folder first. Notes and settings become the same as in the backup. Attachments stay in the data folder.";
+                if (MessageBoxW(h, msg.c_str(), L"Restore backup", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return 0;
+                std::wstring err;
+                bool ok = false;
+                {
+                    WaitCursor wait;
+                    ok = st->app->restoreBackupFrom(path, &err);
+                }
+                if (!ok) {
+                    MessageBoxW(h, (L"Could not restore the backup.\n\n" + err).c_str(), L"Restore backup", MB_OK | MB_ICONERROR);
+                    return 0;
+                }
+                st->saved = false;
+                HWND owner = st->app->hwnd;
+                DestroyWindow(h);
+                MessageBoxW(owner, L"Backup restored. JopXP reloaded your notes.", L"Restore backup", MB_OK | MB_ICONINFORMATION);
+                return 0;
+            }
+            if (id == ID_BACKUPOPEN) {
+                std::wstring dir = st->app->store.backupDir();
+                util::ensureDir(dir);
+                ShellExecuteW(h, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                 return 0;
             }
             break;
@@ -789,8 +893,8 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 g.DrawLine(&navPen, 156.0f, 0.0f, 156.0f, (float)hh);
                 dTxt(g, L"JopXP", st->fH1, RectF(20, 16, 120, 28), DGC(D_TEXT), 0, false, true);
                 dTxt(g, L"Settings", st->fSmall, RectF(20, 42, 120, 18), DGC(D_MUTED), 0, false, true);
-                const wchar_t* nav[4] = { L"General", L"Synchronisation", L"Appearance", L"About" };
-                for (int i = 0; i < 4; ++i) {
+                const wchar_t* nav[5] = { L"General", L"Synchronisation", L"Appearance", L"Backups", L"About" };
+                for (int i = 0; i < 5; ++i) {
                     int ny = 78 + i * 38;
                     bool active = st->page == i;
                     bool hover = (st->app && st->app->mouse.x >= 8 && st->app->mouse.x < 148 && st->app->mouse.y >= ny && st->app->mouse.y < ny + 32);
@@ -859,6 +963,12 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     dTxt(g, L"Editor font size (points, 8-24)", st->fBody, RectF((float)x0, 110, 230, 22), DGC(D_TEXT), 0, false, true);
                     dTxt(g, L"Preview font size (points, 8-20)", st->fBody, RectF((float)x0, 156, 230, 22), DGC(D_TEXT), 0, false, true);
                     dTxt(g, L"Font changes apply when you click Save. The editor uses Consolas or Courier New; the preview uses Tahoma.", st->fTiny, RectF((float)x0, 292, (float)rw, 32), DGC(D_MUTED), 0, false, false, true, 2);
+                } else if (st->page == PAGE_BACKUP) {
+                    dTxt(g, L"Backups", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, L"Keep local copies of your notes database and restore one when you need it.", st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
+                    dTxt(g, L"Back up every (hours, 1-720)", st->fBody, RectF((float)x0, 144, 230, 22), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, L"Keep the last backups (1-50)", st->fBody, RectF((float)x0, 176, 230, 22), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, L"Choose a backup from the list and click Restore selected. The backup contains notes, notebooks, tags and settings. Attachments stay in the data folder.", st->fTiny, RectF((float)x0, 438, (float)rw, 30), DGC(D_MUTED), 0, true, false, true, 2);
                 } else {
                     dTxt(g, L"About JopXP", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
                     dTxt(g, L"Version 1.0.0  -  native notes for Windows XP, Vista and 7", st->fBold, RectF((float)x0, 64, (float)rw, 22), DGC(D_ACCENT_DARK), 0, false, true);
@@ -890,7 +1000,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (!st) break;
             int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
             if (x < 156) {
-                for (int i = 0; i < 4; ++i) {
+                for (int i = 0; i < 5; ++i) {
                     int ny = 78 + i * 38;
                     if (y >= ny && y < ny + 32) { settingsPageFromNav(st, i); return 0; }
                 }

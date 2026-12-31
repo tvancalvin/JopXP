@@ -95,6 +95,19 @@ std::wstring likePattern(const std::wstring& term) {
     return out;
 }
 
+bool canUseFts(const std::wstring& token) {
+    bool hasAlnum = false;
+    for (wchar_t c : token) {
+        if (c > 127 || c == L'"' || c == L'*' || c < 32) return false;
+        if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9')) hasAlnum = true;
+    }
+    return hasAlnum;
+}
+
+std::wstring ftsPrefix(const std::wstring& token) {
+    return L"\"" + token + L"\"*";
+}
+
 std::vector<std::wstring> searchTokens(const std::wstring& q) {
     std::vector<std::wstring> tokens;
     std::wstring cur;
@@ -154,7 +167,7 @@ bool parseDateRange(const std::wstring& value, bool allowMonth, int64_t& startMs
 
 std::vector<std::wstring> resourceIdsInBody(const std::wstring& body) {
     std::vector<std::wstring> out;
-    for (size_t i = 0; i + 35 <= body.size(); ++i) {
+    for (size_t i = 0; i + 34 <= body.size(); ++i) {
         if (body[i] == L':' && body[i + 1] == L'/') {
             bool hex = true;
             std::wstring id = body.substr(i + 2, 32);
@@ -190,6 +203,10 @@ const char* kSchemaSql =
     "CREATE INDEX IF NOT EXISTS idx_notes_parent ON notes(parent_id);"
     "CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_time);"
     "CREATE INDEX IF NOT EXISTS idx_notes_deleted ON notes(deleted_time);"
+    "CREATE VIRTUAL TABLE IF NOT EXISTS note_fts USING fts5(note_id UNINDEXED, title, body, tokenize='unicode61 remove_diacritics 2');"
+    "CREATE TRIGGER IF NOT EXISTS notes_fts_ai AFTER INSERT ON notes BEGIN INSERT INTO note_fts(note_id,title,body) VALUES(new.id,new.title,new.body); END;"
+    "CREATE TRIGGER IF NOT EXISTS notes_fts_ad AFTER DELETE ON notes BEGIN DELETE FROM note_fts WHERE note_id=old.id; END;"
+    "CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE OF title, body ON notes BEGIN DELETE FROM note_fts WHERE note_id=old.id; INSERT INTO note_fts(note_id,title,body) VALUES(new.id,new.title,new.body); END;"
     "CREATE TABLE IF NOT EXISTS tags ("
     " id TEXT PRIMARY KEY, title TEXT NOT NULL,"
     " created_time INTEGER NOT NULL DEFAULT 0, updated_time INTEGER NOT NULL DEFAULT 0,"
@@ -244,7 +261,16 @@ bool Store::exec(const std::wstring& sql) const {
 
 bool Store::migrate() {
     if (!exec(util::widen(kSchemaSql))) return false;
-    exec(L"PRAGMA user_version=1;");
+    int version = 0;
+    {
+        Stmt s(db_, "PRAGMA user_version");
+        if (s.ok() && s.row()) version = s.integer(0);
+    }
+    if (version < 2) {
+        if (!exec(L"DELETE FROM note_fts;")) return false;
+        if (!exec(L"INSERT INTO note_fts(note_id,title,body) SELECT id,title,body FROM notes;")) return false;
+        if (!exec(L"PRAGMA user_version=2;")) return false;
+    }
     return true;
 }
 
@@ -268,6 +294,7 @@ bool Store::open(const std::wstring& dataDir, std::wstring* err) {
     exec(L"PRAGMA journal_mode=TRUNCATE;");
     exec(L"PRAGMA synchronous=NORMAL;");
     exec(L"PRAGMA foreign_keys=OFF;");
+    exec(L"PRAGMA recursive_triggers=ON;");
     if (!migrate()) {
         if (err) *err = lastError_;
         close();
@@ -462,8 +489,14 @@ static std::string noteWhere(const NoteQuery& q, std::vector<std::wstring>& para
                     add(neg ? ("NOT (" + cond + ")") : cond);
                 };
                 int64_t rangeStart = 0, rangeEnd = 0;
-                if (util::startsWith(lt, L"title:")) {
+                if (util::startsWith(lt, L"title:") && canUseFts(t.substr(6))) {
+                    cond = "n.id IN (SELECT note_id FROM note_fts WHERE note_fts MATCH ?)";
+                    params.push_back(L"title : " + ftsPrefix(t.substr(6)));
+                } else if (util::startsWith(lt, L"title:")) {
                     cond = "n.title LIKE ? ESCAPE '\\'"; params.push_back(likePattern(t.substr(6)));
+                } else if (util::startsWith(lt, L"body:") && canUseFts(t.substr(5))) {
+                    cond = "n.id IN (SELECT note_id FROM note_fts WHERE note_fts MATCH ?)";
+                    params.push_back(L"body : " + ftsPrefix(t.substr(5)));
                 } else if (util::startsWith(lt, L"body:")) {
                     cond = "n.body LIKE ? ESCAPE '\\'"; params.push_back(likePattern(t.substr(5)));
                 } else if (util::startsWith(lt, L"tag:")) {
@@ -490,6 +523,10 @@ static std::string noteWhere(const NoteQuery& q, std::vector<std::wstring>& para
                     cond = "n.deleted_time > 0";
                 } else if (lt == L"is:overdue") {
                     cond = util::narrow(util::format(L"(n.is_todo = 1 AND n.todo_completed = 0 AND n.todo_due > 0 AND n.todo_due < %lld)", (long long)util::nowMs()));
+                } else if (canUseFts(t)) {
+                    cond = "(n.id IN (SELECT note_id FROM note_fts WHERE note_fts MATCH ?) OR EXISTS (SELECT 1 FROM resource_ocr ro JOIN note_resources nr ON nr.resource_id=ro.resource_id WHERE nr.note_id=n.id AND ro.text LIKE ? ESCAPE '\\'))";
+                    params.push_back(ftsPrefix(t));
+                    params.push_back(likePattern(t));
                 } else {
                     cond = "(n.title LIKE ? ESCAPE '\\' OR n.body LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM resource_ocr ro JOIN note_resources nr ON nr.resource_id=ro.resource_id WHERE nr.note_id=n.id AND ro.text LIKE ? ESCAPE '\\'))";
                     params.push_back(likePattern(t));
@@ -504,7 +541,7 @@ static std::string noteWhere(const NoteQuery& q, std::vector<std::wstring>& para
     return where.empty() ? "1=1" : where;
 }
 
-std::vector<Note> Store::notes(const NoteQuery& q) const {
+std::vector<Note> Store::notes(const NoteQuery& q, int limit, int offset) const {
     std::vector<Note> out;
     if (!db_) return out;
     std::vector<std::wstring> params;
@@ -515,9 +552,14 @@ std::vector<Note> Store::notes(const NoteQuery& q) const {
     else if (q.sort == L"custom") order = q.desc ? "COALESCE((SELECT position FROM note_order WHERE note_id = n.id), 2147483647) DESC, n.updated_time DESC" : "COALESCE((SELECT position FROM note_order WHERE note_id = n.id), 2147483647) ASC, n.updated_time DESC";
     else order = q.desc ? "n.updated_time DESC, n.created_time DESC, n.rowid DESC" : "n.updated_time ASC, n.created_time ASC, n.rowid ASC";
     std::string sql = std::string("SELECT ") + kNoteCols + " FROM notes n WHERE " + where + " ORDER BY " + order;
+    if (limit > 0) sql += " LIMIT ? OFFSET ?";
     Stmt s(db_, sql);
     if (!s.ok()) { setError(L"notes query"); return out; }
     for (size_t i = 0; i < params.size(); ++i) s.bindText((int)i + 1, params[i]);
+    if (limit > 0) {
+        s.bindInt((int)params.size() + 1, limit);
+        s.bindInt((int)params.size() + 2, std::max(0, offset));
+    }
     while (s.row()) out.push_back(noteFromRow(s));
     return out;
 }
@@ -1032,6 +1074,112 @@ bool Store::setCustomOrder(const std::vector<std::wstring>& noteIds) {
     }
     if (!ok) { exec(L"ROLLBACK;"); return false; }
     return exec(L"COMMIT;");
+}
+
+// ---------------------------------------------------------------- Backups
+
+std::vector<BackupInfo> Store::listBackups() const {
+    std::vector<BackupInfo> out;
+    std::wstring dir = backupDir();
+    if (dir.empty() || !util::dirExists(dir)) return out;
+    std::wstring pat = util::joinPath(dir, L"*.sqlite");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat.c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            BackupInfo b;
+            b.name = fd.cFileName;
+            b.path = util::joinPath(dir, b.name);
+            b.size = ((int64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+            ULARGE_INTEGER ull;
+            ull.LowPart = fd.ftLastWriteTime.dwLowDateTime;
+            ull.HighPart = fd.ftLastWriteTime.dwHighDateTime;
+            b.modified = (int64_t)(ull.QuadPart / 10000ULL) - 11644473600000LL;
+            if (util::startsWith(b.name, L"jopxp-")) out.push_back(b);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    std::sort(out.begin(), out.end(), [](const BackupInfo& a, const BackupInfo& b) {
+        if (a.modified != b.modified) return a.modified > b.modified;
+        return a.name > b.name;
+    });
+    return out;
+}
+
+bool Store::backupNow(const std::wstring& prefix, int keep, std::wstring* err) {
+    if (!db_) { if (err) *err = L"The database is not open."; return false; }
+    std::wstring dir = backupDir();
+    if (dir.empty() || !util::ensureDir(dir)) {
+        if (err) *err = L"Cannot create the backup folder.";
+        return false;
+    }
+    std::wstring base = prefix + util::timestampForExport();
+    std::wstring dest = util::joinPath(dir, base + L".sqlite");
+    for (int n = 1; util::fileExists(dest) && n < 1000; ++n) {
+        dest = util::joinPath(dir, base + util::format(L"-%d", n) + L".sqlite");
+    }
+    sqlite3* out = nullptr;
+    if (sqlite3_open16(dest.c_str(), &out) != SQLITE_OK) {
+        if (out) sqlite3_close(out);
+        if (err) *err = L"Cannot create the backup file.";
+        return false;
+    }
+    bool ok = false;
+    sqlite3_backup* bk = sqlite3_backup_init(out, "main", db_, "main");
+    if (bk) {
+        int rc = sqlite3_backup_step(bk, -1);
+        int frc = sqlite3_backup_finish(bk);
+        ok = (rc == SQLITE_DONE && frc == SQLITE_OK);
+        if (!ok && err) *err = L"SQLite backup failed: " + util::widen(sqlite3_errmsg(out));
+    } else if (err) {
+        *err = L"Cannot start the SQLite backup.";
+    }
+    sqlite3_close(out);
+    if (!ok) {
+        util::deleteFile(dest);
+        return false;
+    }
+    if (keep > 0) {
+        keep = std::max(1, std::min(50, keep));
+        auto all = listBackups();
+        int seen = 0;
+        for (const auto& b : all) {
+            if (!util::startsWith(b.name, L"jopxp-backup-")) continue;
+            ++seen;
+            if (seen > keep) util::deleteFile(b.path);
+        }
+    }
+    if (err) err->clear();
+    return true;
+}
+
+bool Store::restoreBackup(const std::wstring& path, std::wstring* err) {
+    if (!db_) { if (err) *err = L"The database is not open."; return false; }
+    if (path.empty() || !util::fileExists(path)) { if (err) *err = L"The backup file does not exist."; return false; }
+    if (!util::isPathInside(backupDir(), path)) { if (err) *err = L"Choose a backup from the backups folder."; return false; }
+    std::wstring preErr;
+    if (!backupNow(L"jopxp-pre-restore-", 0, &preErr)) {
+        if (err) *err = L"Cannot save the current database before restoring: " + preErr;
+        return false;
+    }
+    std::wstring current = util::joinPath(dataDir_, L"database.sqlite");
+    close();
+    if (!util::copyFile(path, current)) {
+        std::wstring reopenErr;
+        open(dataDir_, &reopenErr);
+        if (err) *err = L"Cannot replace the database with the backup.";
+        return false;
+    }
+    util::deleteFile(current + L"-wal");
+    util::deleteFile(current + L"-journal");
+    std::wstring openErr;
+    if (!open(dataDir_, &openErr)) {
+        if (err) *err = L"The restored database could not be opened: " + openErr;
+        return false;
+    }
+    if (err) err->clear();
+    return true;
 }
 
 // ------------------------------------------------------------------ History
