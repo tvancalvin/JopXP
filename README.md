@@ -44,11 +44,12 @@ To build from source on Linux:
 - `bash`
 - `python3` and `wine` for the tests
 - `poppler-utils` for the PDF checks (`pdfinfo`, `pdftoppm`)
+- NSIS to build the Windows setup EXE (`nsis` on Debian or Ubuntu; `mingw32-nsis` and `mingw-nsis-base` on Fedora)
 
 On Debian or Ubuntu:
 
 ```bash
-sudo apt install g++-mingw-w64-i686 wine python3 poppler-utils
+sudo apt install g++-mingw-w64-i686 wine python3 poppler-utils nsis
 ```
 
 ## Build
@@ -68,6 +69,14 @@ FORCE_REBUILD=1 bash scripts/build.sh
 ```
 
 The build uses `i686-w64-mingw32-gcc`, `i686-w64-mingw32-g++` and `i686-w64-mingw32-windres` by default. You can override them with the `CC`, `CXX` and `RC` environment variables.
+
+To build the Windows setup EXE, run NSIS from the project folder:
+
+```bash
+makensis scripts/JopXP.nsi
+```
+
+This creates `dist/JopXP-0.1.0-alpha-Setup.exe`. It installs `JopXP.exe`, `JopXP.chm`, and `README.md` into Program Files, adds Start Menu and desktop shortcuts, and includes an uninstaller. Build the app first so `dist/JopXP.exe` and `dist/JopXP.chm` exist.
 
 ## Tests
 
