@@ -223,6 +223,8 @@ static int selftest(const std::wstring& root) {
     for (const auto& f : util::listDir(target, false)) if (f.size() == 35 && util::endsWith(f, L".md")) ++mdCount;
     out(util::format(L"  target has %d item files", mdCount));
     check(mdCount >= sa.notes + sa.folders + sa.tags + 10, L"target has item files");
+    check(r.conflicts == 0, L"first sync reports no conflicts");
+    check(mdCount > 0 && (int)r.uploaded == mdCount, L"first sync uploads each item once");
     std::string infoRaw;
     util::readFile(util::joinPath(target, L"info.json"), infoRaw);
     check(infoRaw.find("\"version\":3") != std::string::npos, L"info.json version 3");

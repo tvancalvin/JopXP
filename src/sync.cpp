@@ -2370,10 +2370,12 @@ bool SyncEngine::pushPhase(std::wstring& err) {
     while (i < qFolder_.size()) { if (cancelled()) return false; if (!pushOne(2, qFolder_[i++], err)) return false; }
     i = 0;
     while (i < qTag_.size()) { if (cancelled()) return false; if (!pushOne(5, qTag_[i++], err)) return false; }
+    // Notes may create a "Conflicts" notebook and conflict copies during this loop.
+    size_t foldersBeforeNotes = qFolder_.size();
     i = 0;
     while (i < qNote_.size()) { if (cancelled()) return false; if (!pushOne(1, qNote_[i++], err)) return false; }
-    // Notes may have created a "Conflicts" notebook and conflict copies.
-    i = 0;
+    // Push only notebooks created by the note pass, not the ones already pushed above.
+    i = foldersBeforeNotes;
     while (i < qFolder_.size()) { if (cancelled()) return false; if (!pushOne(2, qFolder_[i++], err)) return false; }
     i = 0;
     while (i < qNoteTag_.size()) { if (cancelled()) return false; if (!pushOne(6, qNoteTag_[i++], err)) return false; }
