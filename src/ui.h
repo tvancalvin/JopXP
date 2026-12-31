@@ -11,6 +11,8 @@ namespace Gdiplus { class FontFamily; class Font; class Graphics; }
 
 enum class ViewKind { All, Folder, Tag, Favorites, Conflicts, Trash, Search };
 
+enum SettingsPage { SETTINGS_GENERAL = 0, SETTINGS_SYNC = 1, SETTINGS_APPEARANCE = 2, SETTINGS_BACKUP = 3, SETTINGS_ABOUT = 4 };
+
 enum CommandId {
     CMD_NONE = 0,
     CMD_NEW_NOTE = 1001,
@@ -334,7 +336,7 @@ struct JopApp {
     void loadNote(const std::wstring& id);
     void updateNoteListItem();
     void updateWindowTitle();
-    void openSettings(bool syncPage = false, bool* syncRequested = nullptr);
+    void openSettings(bool syncPage = false, bool* syncRequested = nullptr, int page = -1);
     void showToast(const std::wstring& text, int ms = 3200);
 
     // Editing
@@ -408,7 +410,7 @@ struct JopApp {
 
 // Dialog and helper functions implemented in dialogs.cpp
 bool promptText(HWND owner, const std::wstring& title, const std::wstring& label, const std::wstring& initial, std::wstring& value);
-bool showSettingsDialog(JopApp* app, bool syncPage, bool* syncRequested);
+bool showSettingsDialog(JopApp* app, bool syncPage, bool* syncRequested, int page = -1);
 bool showHistoryDialog(JopApp* app, const std::wstring& noteId);
 bool showNotePropertiesDialog(JopApp* app, const std::wstring& noteId);
 bool showConflictsDialog(JopApp* app);

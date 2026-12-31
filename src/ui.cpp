@@ -4191,7 +4191,7 @@ void JopApp::executeCommand(int cmd) {
         case CMD_EMPTY_TRASH: emptyTrash(); break;
         case CMD_HELP_SHORTCUTS: showShortcuts(); break;
         case CMD_HELP_CONTENTS: openHelp(); break;
-        case CMD_ABOUT: openSettings(false); break;
+        case CMD_ABOUT: openSettings(false, nullptr, SETTINGS_ABOUT); break;
         case CMD_OPEN_DATA_FOLDER: ShellExecuteW(hwnd, L"open", dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
         default:
             if (cmd >= 9000 && cmd < 9200) {
@@ -4631,10 +4631,10 @@ void JopApp::exportPdfCurrentNote() {
     showToast(L"Exported the note to PDF.", 3000);
 }
 
-void JopApp::openSettings(bool syncPage, bool* syncRequested) {
+void JopApp::openSettings(bool syncPage, bool* syncRequested, int page) {
     if (dirty && hasNote) commitEditor(false);
     bool requestSync = false;
-    showSettingsDialog(this, syncPage, &requestSync);
+    showSettingsDialog(this, syncPage, &requestSync, page);
     applySettings();
     if (syncRequested) *syncRequested = requestSync;
     else if (requestSync) syncNow();

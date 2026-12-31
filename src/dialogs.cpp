@@ -203,7 +203,7 @@ void registerOnce(const wchar_t* name, WNDPROC proc) {
 // Settings dialog
 // ============================================================================
 
-enum { PAGE_GENERAL = 0, PAGE_SYNC = 1, PAGE_APPEARANCE = 2, PAGE_BACKUP = 3, PAGE_ABOUT = 4 };
+enum { PAGE_GENERAL = SETTINGS_GENERAL, PAGE_SYNC = SETTINGS_SYNC, PAGE_APPEARANCE = SETTINGS_APPEARANCE, PAGE_BACKUP = SETTINGS_BACKUP, PAGE_ABOUT = SETTINGS_ABOUT };
 
 struct SettingsState {
     JopApp* app = nullptr;
@@ -1698,7 +1698,7 @@ bool promptText(HWND owner, const std::wstring& title, const std::wstring& label
     return st.result;
 }
 
-bool showSettingsDialog(JopApp* app, bool syncPage, bool* syncRequested) {
+bool showSettingsDialog(JopApp* app, bool syncPage, bool* syncRequested, int page) {
     static bool registered = false;
     if (!registered) { registerOnce(L"JopXPSettings", SettingsProc); registered = true; }
     SettingsState st;
@@ -1709,7 +1709,7 @@ bool showSettingsDialog(JopApp* app, bool syncPage, bool* syncRequested) {
     AdjustWindowRectEx(&rc, style, FALSE, ex);
     HWND dlg = CreateWindowExW(ex, L"JopXPSettings", L"Settings - JopXP", style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, app->hwnd, nullptr, GetModuleHandleW(nullptr), &st);
     if (!dlg) return false;
-    st.page = syncPage ? PAGE_SYNC : PAGE_GENERAL;
+    st.page = page >= 0 ? page : (syncPage ? PAGE_SYNC : PAGE_GENERAL);
     if (st.built) { settingsLayoutPage(&st); InvalidateRect(dlg, nullptr, FALSE); }
     ui::centerWindow(dlg, app->hwnd, rc.right - rc.left, rc.bottom - rc.top);
     runModal(dlg, app->hwnd);
