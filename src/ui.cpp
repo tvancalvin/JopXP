@@ -95,6 +95,7 @@ const UINT_PTR TIMER_SAVE = 1;
 const UINT_PTR TIMER_SEARCH = 2;
 const UINT_PTR TIMER_TOAST = 3;
 const UINT_PTR TIMER_MINUTE = 4;
+const UINT_PTR TIMER_STYLE = 5;
 
 WNDPROC g_origEditorProc = nullptr;
 WNDPROC g_origPreviewProc = nullptr;
@@ -581,8 +582,7 @@ LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == VK_DELETE && app->hasNote) { app->deleteCurrentNote(false); return 0; }
             if (wp == VK_RETURN && app->hasNote) {
                 app->commitEditor(false);
-                if (app->layoutMode == 3) SetFocus(app->preview);
-                else SetFocus(app->editor);
+                SetFocus(app->editor);
                 return 0;
             }
             break;
@@ -984,8 +984,8 @@ bool JopApp::registerClasses() {
 
 void JopApp::loadSettings() {
     layoutMode = store.getIntSetting(L"editor.layout", 1);
-    if (layoutMode == 2) layoutMode = 3; // old Viewer-only setting becomes WYSIWYG
-    if (layoutMode != 0 && layoutMode != 1 && layoutMode != 3) layoutMode = 1;
+    if (layoutMode == 3) layoutMode = 2; // old WYSIWYG setting becomes Styled
+    if (layoutMode != 0 && layoutMode != 1 && layoutMode != 2) layoutMode = 1;
     customSidebarWidth = store.getIntSetting(L"ui.sidebarWidth", 0);
     if (customSidebarWidth > 0) customSidebarWidth = std::max(140, std::min(420, customSidebarWidth));
     customListWidth = store.getIntSetting(L"ui.listWidth", 0);
@@ -1078,7 +1078,7 @@ void JopApp::createWindows() {
         ui::attachRichEditImageStorage(preview);
         SendMessageW(preview, EM_SETBKGNDCOLOR, 0, (LPARAM)CL_WHITE);
         SendMessageW(preview, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(6, 8));
-        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | (layoutMode == 3 ? ENM_CHANGE : 0));
+        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK);
         SendMessageW(preview, EM_SETREADONLY, TRUE, 0);
         SetPropW(preview, L"jopxp.app", this);
         g_origPreviewProc = (WNDPROC)SetWindowLongPtrW(preview, GWLP_WNDPROC, (LONG_PTR)PreviewSubclass);
@@ -1100,6 +1100,8 @@ void JopApp::loadFonts() {
     Gdiplus::FontFamily probe(L"Segoe UI");
     if (probe.IsAvailable()) ffUI = new Gdiplus::FontFamily(L"Segoe UI");
     else ffUI = new Gdiplus::FontFamily(L"Tahoma");
+    wchar_t famName[LF_FACESIZE] = {};
+    if (ffUI->GetFamilyName(famName) == Gdiplus::Ok && famName[0]) uiFace = famName;
 
     Gdiplus::FontFamily italicFamily(L"Georgia");
     const Gdiplus::FontFamily* ital = italicFamily.IsAvailable() ? &italicFamily : ffUI;
@@ -1156,39 +1158,39 @@ void JopApp::applyFonts() {
         ReleaseDC(nullptr, hdc);
         DeleteObject(test);
         if (_wcsicmp(face, L"Consolas") != 0) wcscpy(lf.lfFaceName, L"Courier New");
+        editorFace = lf.lfFaceName;
         hfEditor = CreateFontIndirectW(&lf);
         SendMessageW(editor, WM_SETFONT, (WPARAM)hfEditor, TRUE);
     }
 }
 
 void JopApp::zoomView(int step) {
-    bool doEditor = (layoutMode == 0 || layoutMode == 1);
-    bool doPreview = (layoutMode == 1 || layoutMode == 3);
     if (dirty && hasNote && !commitEditor(false)) return;
-    int newEditor = editorFontSize;
-    int newPreview = previewFontSize;
-    if (doEditor) newEditor = (step == 0) ? 11 : std::max(8, std::min(24, editorFontSize + step));
-    if (doPreview) newPreview = (step == 0) ? 10 : std::max(8, std::min(20, previewFontSize + step));
+    int newEditor = (step == 0) ? 11 : std::max(8, std::min(24, editorFontSize + step));
     if (newEditor != editorFontSize) {
         editorFontSize = newEditor;
         store.setIntSetting(L"editor.fontSize", editorFontSize);
     }
-    if (newPreview != previewFontSize) {
-        previewFontSize = newPreview;
-        store.setIntSetting(L"editor.previewFontSize", previewFontSize);
+    if (layoutMode == 1) {
+        int newPreview = (step == 0) ? 10 : std::max(8, std::min(20, previewFontSize + step));
+        if (newPreview != previewFontSize) {
+            previewFontSize = newPreview;
+            store.setIntSetting(L"editor.previewFontSize", previewFontSize);
+        }
+        if (hasNote) {
+            lastRenderedRtf.clear();
+            previewDirty = true;
+            renderPreview();
+        }
     }
-    if (doEditor) applyFonts();
-    if (doPreview && hasNote) {
-        lastRenderedRtf.clear();
-        previewDirty = true;
-        renderPreview();
-    }
+    applyFonts();
+    if (layoutMode == 2 && hasNote) applyMarkdownStyles();
     layoutChildren();
     if (editor) InvalidateRect(editor, nullptr, FALSE);
     if (preview) InvalidateRect(preview, nullptr, FALSE);
     InvalidateRect(hwnd, nullptr, FALSE);
     std::wstring msg;
-    if (layoutMode == 3) msg = util::format(L"WYSIWYG zoom: %d pt", previewFontSize);
+    if (layoutMode == 2) msg = util::format(L"Styled zoom: %d pt", editorFontSize);
     else if (layoutMode == 0) msg = util::format(L"Editor zoom: %d pt", editorFontSize);
     else msg = util::format(L"Split zoom: editor %d pt, preview %d pt", editorFontSize, previewFontSize);
     showToast(msg, 1400);
@@ -1199,10 +1201,180 @@ void JopApp::applyEditorColors() {
     SendMessageW(editor, EM_SETBKGNDCOLOR, 0, (LPARAM)CL_WHITE);
     CHARFORMAT2W cf = {};
     cf.cbSize = sizeof(cf);
-    cf.dwMask = CFM_COLOR;
+    cf.dwMask = CFM_COLOR | CFM_FACE | CFM_SIZE | CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT | CFM_UNDERLINE;
+    cf.dwEffects = 0;
     cf.crTextColor = CL_TEXT;
+    cf.yHeight = (LONG)editorFontSize * 20;
+    wcscpy(cf.szFaceName, editorFace.c_str());
+    cf.bCharSet = DEFAULT_CHARSET;
     SendMessageW(editor, EM_SETCHARFORMAT, SCF_DEFAULT, (LPARAM)&cf);
     SendMessageW(editor, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
+}
+
+void JopApp::applyMarkdownStyles() {
+    if (!editor || layoutMode != 2 || !hasNote || applyingStyles) return;
+    applyingStyles = true;
+    CHARRANGE savedSel = {};
+    SendMessageW(editor, EM_EXGETSEL, 0, (LPARAM)&savedSel);
+    int firstVis = (int)SendMessageW(editor, EM_GETFIRSTVISIBLELINE, 0, 0);
+    SendMessageW(editor, WM_SETREDRAW, FALSE, 0);
+
+    CHARFORMAT2W base = {};
+    base.cbSize = sizeof(base);
+    base.dwMask = CFM_COLOR | CFM_FACE | CFM_SIZE | CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT | CFM_UNDERLINE;
+    base.dwEffects = 0;
+    base.yHeight = (LONG)editorFontSize * 20;
+    base.crTextColor = CL_TEXT;
+    wcscpy(base.szFaceName, uiFace.c_str());
+    base.bCharSet = DEFAULT_CHARSET;
+    SendMessageW(editor, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&base);
+
+    auto setRange = [&](long a, long b, DWORD mask, DWORD effects, const wchar_t* face, int yHeight, COLORREF color) {
+        if (b <= a) return;
+        CHARRANGE cr = { a, b };
+        SendMessageW(editor, EM_EXSETSEL, 0, (LPARAM)&cr);
+        CHARFORMAT2W cf = {};
+        cf.cbSize = sizeof(cf);
+        cf.dwMask = mask;
+        cf.dwEffects = effects;
+        if ((mask & CFM_FACE) && face) wcscpy(cf.szFaceName, face);
+        if (mask & CFM_SIZE) cf.yHeight = (LONG)yHeight;
+        if (mask & CFM_COLOR) cf.crTextColor = color;
+        SendMessageW(editor, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+    };
+    auto isWordChar = [](wchar_t c) {
+        return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c >= 128;
+    };
+
+    std::wstring text = getRichDocText(editor);
+    bool inFence = false;
+    const int baseTwips = editorFontSize * 20;
+    static const double headingScale[6] = { 1.7, 1.45, 1.25, 1.12, 1.05, 1.0 };
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t end = pos;
+        while (end < text.size() && text[end] != L'\r' && text[end] != L'\n') ++end;
+        size_t next = end;
+        if (next < text.size()) {
+            if (text[next] == L'\r' && next + 1 < text.size() && text[next + 1] == L'\n') next += 2;
+            else ++next;
+        }
+        long a = (long)pos, b = (long)end;
+        std::wstring line = text.substr(pos, end - pos);
+        size_t lead = 0;
+        while (lead < line.size() && (line[lead] == L' ' || line[lead] == L'\t')) ++lead;
+        if (lead < line.size()) {
+            std::wstring tr = line.substr(lead);
+            bool fence = tr.compare(0, 3, L"```") == 0 || tr.compare(0, 3, L"~~~") == 0;
+            if (inFence || fence) {
+                setRange(a, b, CFM_FACE | CFM_COLOR, 0, editorFace.c_str(), 0, CL_MUTED);
+                if (fence) inFence = !inFence;
+            } else {
+                size_t scanStart = lead;
+                int headingLevel = 0;
+                if (tr[0] == L'#') {
+                    size_t h = 0;
+                    while (h < tr.size() && tr[h] == L'#') ++h;
+                    if (h >= 1 && h <= 6 && (h == tr.size() || tr[h] == L' ' || tr[h] == L'\t')) headingLevel = (int)h;
+                }
+                if (headingLevel > 0) {
+                    int tw = (int)(baseTwips * headingScale[headingLevel - 1] + 0.5);
+                    setRange(a, b, CFM_SIZE | CFM_BOLD | CFM_COLOR, CFE_BOLD, nullptr, tw, CL_ACCENT_DARK);
+                } else if (tr[0] == L'>') {
+                    setRange(a, b, CFM_ITALIC | CFM_COLOR, CFE_ITALIC, nullptr, 0, CL_MUTED);
+                } else {
+                    bool allRule = true;
+                    int ruleCount = 0;
+                    wchar_t ruleChar = 0;
+                    for (wchar_t c : tr) {
+                        if (c == L' ' || c == L'\t') continue;
+                        if (c == L'-' || c == L'*' || c == L'_') {
+                            if (!ruleChar) ruleChar = c;
+                            if (c != ruleChar) { allRule = false; break; }
+                            ++ruleCount;
+                        } else { allRule = false; break; }
+                    }
+                    if (allRule && ruleCount >= 3) {
+                        setRange(a, b, CFM_COLOR, 0, nullptr, 0, CL_FAINT);
+                    } else {
+                        // Style list markers while keeping the Markdown text editable.
+                        size_t mlen = 0;
+                        if (tr.size() >= 2 && (tr[0] == L'-' || tr[0] == L'*' || tr[0] == L'+') && (tr[1] == L' ' || tr[1] == L'\t')) mlen = 2;
+                        else {
+                            size_t d = 0;
+                            while (d < tr.size() && tr[d] >= L'0' && tr[d] <= L'9') ++d;
+                            if (d > 0 && d + 1 < tr.size() && (tr[d] == L'.' || tr[d] == L')') && (tr[d + 1] == L' ' || tr[d + 1] == L'\t')) mlen = d + 2;
+                        }
+                        if (mlen > 0) {
+                            setRange(a + (long)lead, a + (long)(lead + mlen), CFM_BOLD | CFM_COLOR, CFE_BOLD, nullptr, 0, CL_ACCENT_DARK);
+                            scanStart = lead + mlen;
+                            if (tr.compare(mlen, 3, L"[ ]") == 0 || tr.compare(mlen, 3, L"[x]") == 0 || tr.compare(mlen, 3, L"[X]") == 0) {
+                                setRange(a + (long)(lead + mlen), a + (long)(lead + mlen + 3), CFM_BOLD | CFM_COLOR, CFE_BOLD, nullptr, 0, CL_ACCENT_DARK);
+                                scanStart = lead + mlen + 3;
+                                if (scanStart < line.size() && (line[scanStart] == L' ' || line[scanStart] == L'\t')) ++scanStart;
+                            }
+                        }
+                        // Inline Markdown styles.
+                        size_t i = scanStart;
+                        while (i < line.size()) {
+                            wchar_t c = line[i];
+                            if (c == L'`') {
+                                size_t close = line.find(L'`', i + 1);
+                                if (close != std::wstring::npos && close > i + 1) {
+                                    setRange(a + (long)i, a + (long)close + 1, CFM_FACE | CFM_COLOR, 0, editorFace.c_str(), 0, CL_ACCENT_DARK);
+                                    i = close + 1;
+                                    continue;
+                                }
+                            }
+                            if ((c == L'*' || c == L'_' || c == L'~') && i + 1 < line.size() && line[i + 1] == c) {
+                                std::wstring delim(2, c);
+                                size_t close = line.find(delim, i + 2);
+                                if (close != std::wstring::npos && close > i + 2) {
+                                    if (c == L'~') setRange(a + (long)i + 2, a + (long)close, CFM_STRIKEOUT, CFE_STRIKEOUT, nullptr, 0, 0);
+                                    else setRange(a + (long)i + 2, a + (long)close, CFM_BOLD, CFE_BOLD, nullptr, 0, 0);
+                                    i = close + 2;
+                                    continue;
+                                }
+                            }
+                            if (c == L'*' || c == L'_') {
+                                if (c == L'_' && i > 0 && i + 1 < line.size() && isWordChar(line[i - 1]) && isWordChar(line[i + 1])) { ++i; continue; }
+                                size_t close = line.find(c, i + 1);
+                                if (close != std::wstring::npos && close > i + 1 && !(close + 1 < line.size() && line[close + 1] == c)) {
+                                    setRange(a + (long)i + 1, a + (long)close, CFM_ITALIC, CFE_ITALIC, nullptr, 0, 0);
+                                    i = close + 1;
+                                    continue;
+                                }
+                            }
+                            if (c == L'[') {
+                                size_t rb = line.find(L']', i + 1);
+                                if (rb != std::wstring::npos && rb + 1 < line.size() && line[rb + 1] == L'(') {
+                                    size_t rp = line.find(L')', rb + 2);
+                                    if (rp != std::wstring::npos) {
+                                        setRange(a + (long)i + 1, a + (long)rb, CFM_COLOR, 0, nullptr, 0, CL_ACCENT_DARK);
+                                        setRange(a + (long)rb + 1, a + (long)rp + 1, CFM_COLOR, 0, nullptr, 0, CL_MUTED);
+                                        i = rp + 1;
+                                        continue;
+                                    }
+                                }
+                            }
+                            ++i;
+                        }
+                    }
+                }
+            }
+        }
+        pos = next;
+    }
+
+    CHARRANGE restore = { savedSel.cpMin, savedSel.cpMax };
+    if (restore.cpMin < 0) restore.cpMin = 0;
+    if (restore.cpMax < restore.cpMin) restore.cpMax = restore.cpMin;
+    SendMessageW(editor, EM_EXSETSEL, 0, (LPARAM)&restore);
+    int nowFirst = (int)SendMessageW(editor, EM_GETFIRSTVISIBLELINE, 0, 0);
+    if (nowFirst != firstVis) SendMessageW(editor, EM_LINESCROLL, 0, firstVis - nowFirst);
+    SendMessageW(editor, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(editor, nullptr, FALSE);
+    applyingStyles = false;
 }
 
 COLORREF JopApp::distractionFreeBackground() const {
@@ -1240,6 +1412,7 @@ void JopApp::applyTheme() {
     }
     if (sidebar) RedrawWindow(sidebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
     if (noteList) RedrawWindow(noteList, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+    if (layoutMode == 2 && hasNote) applyMarkdownStyles();
     if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
 }
 
@@ -1249,7 +1422,7 @@ void JopApp::toggleDarkMode() {
     applyTheme();
     previewDirty = true;
     lastRenderedRtf.clear();
-    if (hasNote && layoutMode != 0) renderPreview();
+    if (hasNote && layoutMode == 1) renderPreview();
     layoutChildren();
     InvalidateRect(hwnd, nullptr, FALSE);
     showToast(darkMode ? L"Dark mode is on." : L"Light mode is on.", 1800);
@@ -1257,9 +1430,13 @@ void JopApp::toggleDarkMode() {
 
 void JopApp::applySettings() {
     loadSettings();
-    applyTheme();
     applyFonts();
-    if (hasNote) { lastRenderedRtf.clear(); previewDirty = true; renderPreview(); }
+    applyTheme();
+    if (hasNote) {
+        lastRenderedRtf.clear();
+        previewDirty = true;
+        if (layoutMode == 1) renderPreview();
+    }
     refreshSidebar();
     layoutChildren();
     InvalidateRect(hwnd, nullptr, FALSE);
@@ -1309,22 +1486,15 @@ Layout JopApp::getLayout() const {
         int surfaceTop = L.titleEdit.bottom + 10;
         int surfaceBottom = std::max(surfaceTop + 60, pageBottom - padBottom);
         int innerL = pageX + padX, innerR = pageX + pageW - padX;
-        bool showWarn = (layoutMode == 3 && wysiwygUnsafe);
-        if (showWarn) {
-            L.wysiwygBanner = { innerL, surfaceTop, innerR, surfaceTop + 46 };
-            surfaceTop += 54;
-        }
-        if (layoutMode == 0) {
-            L.editor = { innerL, surfaceTop, innerR, surfaceBottom };
-        } else if (layoutMode == 3) {
-            L.preview = { innerL, surfaceTop, innerR, surfaceBottom };
-        } else {
+        if (layoutMode == 1) {
             int splitX = innerL + (int)((innerR - innerL) * splitRatio);
             int minPane = std::min(160, std::max(40, (innerR - innerL) / 2 - 6));
             splitX = std::max(innerL + minPane, std::min(innerR - minPane, splitX));
             L.splitter = { splitX - 4, surfaceTop, splitX + 4, surfaceBottom };
             L.editor = { innerL, surfaceTop, splitX - 5, surfaceBottom };
             L.preview = { splitX + 5, surfaceTop, innerR, surfaceBottom };
+        } else {
+            L.editor = { innerL, surfaceTop, innerR, surfaceBottom };
         }
         return L;
     }
@@ -1387,21 +1557,17 @@ Layout JopApp::getLayout() const {
     L.toolbar = { L.editorX, L.contentTop + 86, L.editorX + L.paneW, L.contentTop + L.noteHeaderH };
     L.editArea = { L.editorX, L.contentTop + L.noteHeaderH, L.editorX + L.paneW, L.contentBottom };
     L.status = { 0, L.contentBottom, w, h };
-    bool showWarn = (layoutMode == 3 && wysiwygUnsafe);
-    if (showWarn) L.wysiwygBanner = { L.editorX, L.editArea.top, L.editorX + L.paneW, L.editArea.top + 46 };
 
-    if (layoutMode == 3) {
-        int inset = std::max(20, (L.paneW - 860) / 2);
-        int topOff = showWarn ? 58 : 12;
-        L.preview = { L.editorX + inset, L.editArea.top + topOff, L.editorX + L.paneW - inset, L.editArea.bottom - 12 };
-    } else if (layoutMode == 0) {
-        L.editor = { L.editorX + 15, L.editArea.top + 10, L.editorX + L.paneW - 15, L.editArea.bottom - 10 };
-    } else {
+    if (layoutMode == 1) {
         int splitX = L.editorX + (int)(L.paneW * splitRatio);
         splitX = std::max(L.editorX + 160, std::min(L.editorX + L.paneW - 160, splitX));
         L.splitter = { splitX - 4, L.editArea.top, splitX + 4, L.editArea.bottom };
         L.editor = { L.editorX + 15, L.editArea.top + 10, splitX - 5, L.editArea.bottom - 10 };
         L.preview = { splitX + 5, L.editArea.top + 14, L.editorX + L.paneW - 10, L.editArea.bottom - 12 };
+    } else if (layoutMode == 2) {
+        L.editor = { L.editorX + 24, L.editArea.top + 14, L.editorX + L.paneW - 24, L.editArea.bottom - 14 };
+    } else {
+        L.editor = { L.editorX + 15, L.editArea.top + 10, L.editorX + L.paneW - 15, L.editArea.bottom - 10 };
     }
 
     if (hasNote && currentNote.deletedTime == 0) {
@@ -1434,8 +1600,8 @@ void JopApp::layoutChildren() {
     place(noteList, L.list, chrome && !L.listCollapsed);
     bool noteVisible = hasNote && (chrome || distractionFree);
     place(titleEdit, L.titleEdit, noteVisible);
-    bool editorVisible = hasNote && (layoutMode == 0 || layoutMode == 1);
-    bool previewVisible = hasNote && layoutMode != 0;
+    bool editorVisible = hasNote;
+    bool previewVisible = hasNote && layoutMode == 1;
     place(editor, L.editor, editorVisible);
     place(preview, L.preview, previewVisible);
 
@@ -1494,44 +1660,22 @@ void JopApp::setListWidth(int newW) {
 }
 
 void JopApp::setLayoutMode(int mode) {
-    if (mode < 0 || mode > 3) return;
+    if (mode < 0 || mode > 2) return;
     if (mode == layoutMode) return;
-    if (layoutMode == 3 && dirty && hasNote && !commitEditor(false)) return;
-    if (mode != 3) {
-        wysiwygUnsafe = false;
-        wysiwygUnsafeReason.clear();
-    }
+    if (mode != 2) KillTimer(hwnd, TIMER_STYLE);
+    if (mode == 1 && dirty && hasNote) commitEditor(false);
     if (preview) {
         SendMessageW(preview, EM_SETREADONLY, TRUE, 0);
         SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK);
     }
     layoutMode = mode;
     store.setIntSetting(L"editor.layout", mode);
-    if (mode == 3 && preview) {
-        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | ENM_CHANGE);
-    }
+    previewDirty = true;
+    if (mode == 1) renderPreview();
+    else if (mode == 2 && hasNote) applyMarkdownStyles();
+    else applyEditorColors();
     layoutChildren();
-    if (mode == 0) {
-        previewDirty = true;
-    } else {
-        previewDirty = true;
-        renderPreview();
-    }
-    if (preview) {
-        bool editable = (mode == 3 && hasNote && currentNote.deletedTime == 0 && !wysiwygUnsafe);
-        SendMessageW(preview, EM_SETREADONLY, editable ? FALSE : TRUE, 0);
-        if (mode == 3) {
-            SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | (editable ? ENM_CHANGE : 0));
-            wysiwygLastText = getRichDocText(preview);
-            SendMessageW(preview, EM_SETMODIFY, FALSE, 0);
-            SendMessageW(preview, EM_EMPTYUNDOBUFFER, 0, 0);
-            if (wysiwygUnsafe && hasNote && !distractionFree) showToast(L"WYSIWYG editing is off for this note. Use Editor or Split view.", 4200);
-            if (hasNote) SetFocus(preview);
-        } else if (hasNote) {
-            SetFocus(editor);
-        }
-    }
-    layoutChildren();
+    if (hasNote) SetFocus(editor);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
@@ -1565,12 +1709,9 @@ void JopApp::setDistractionFree(bool on) {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
         SetWindowPos(hwnd, HWND_TOP, wa.left, wa.top, wa.right - wa.left, wa.bottom - wa.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         layoutChildren();
-        if (hasNote && layoutMode != 0) renderPreview();
+        if (hasNote && layoutMode == 1) renderPreview();
         InvalidateRect(hwnd, nullptr, TRUE);
-        if (hasNote) {
-            if (layoutMode == 3) SetFocus(preview);
-            else SetFocus(editor);
-        }
+        if (hasNote) SetFocus(editor);
     } else {
         distractionFree = false;
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -1588,10 +1729,7 @@ void JopApp::setDistractionFree(bool on) {
         }
         layoutChildren();
         InvalidateRect(hwnd, nullptr, TRUE);
-        if (hasNote) {
-            if (layoutMode == 3) SetFocus(preview);
-            else SetFocus(editor);
-        }
+        if (hasNote) SetFocus(editor);
     }
 }
 
@@ -1682,21 +1820,6 @@ void JopApp::paint(HDC hdc) {
             paintListHeader(g, L);
             paintNoteHeader(g, L);
             paintToolbar(g, L);
-        }
-        if (L.wysiwygBanner.right > L.wysiwygBanner.left) {
-            float bx = (float)L.wysiwygBanner.left, by = (float)L.wysiwygBanner.top;
-            float bw = (float)(L.wysiwygBanner.right - L.wysiwygBanner.left);
-            float bh = (float)(L.wysiwygBanner.bottom - L.wysiwygBanner.top);
-            Color warnBgColor = g_darkMode ? Color(255, 92, 66, 20) : Color(255, 255, 243, 205);
-            Color warnLineColor = g_darkMode ? Color(255, 180, 120, 30) : Color(255, 235, 196, 120);
-            Color warnTextColor = g_darkMode ? Color(255, 253, 230, 138) : Color(255, 122, 79, 0);
-            SolidBrush warnBg(warnBgColor);
-            Pen warnLine(warnLineColor, 1.0f);
-            g.FillRectangle(&warnBg, bx, by, bw, bh);
-            g.DrawLine(&warnLine, bx, by + bh - 0.5f, bx + bw, by + bh - 0.5f);
-            std::wstring reason = wysiwygUnsafeReason.empty() ? L"complex Markdown" : wysiwygUnsafeReason;
-            std::wstring msg = L"WYSIWYG editing is off: this note has " + reason + L".\nUse Editor (Ctrl+1) or Split (Ctrl+2) to edit this note.";
-            txt(g, msg, fSmall, RectF(bx + 14.0f, by + 2.0f, bw - 28.0f, bh - 4.0f), warnTextColor, 0, true, true, true, 2);
         }
         if (!hasNote) {
             if (!distractionFree) paintEmpty(g, L);
@@ -2469,8 +2592,8 @@ void JopApp::paintToolbar(Graphics& g, const Layout& L) {
     int segY = y;
     if (segX > x + count * (FMT_BTN + FMT_GAP) + 8) {
         fillRound(g, RectF((float)segX, (float)segY, (float)(segW * 3), (float)segH), 7.0f, GC(CL_INPUT));
-        const wchar_t* labels[3] = { L"Editor", L"Split", L"WYSIWYG" };
-        static const int modes[3] = { 0, 1, 3 };
+        const wchar_t* labels[3] = { L"Editor", L"Split", L"Styled" };
+        static const int modes[3] = { 0, 1, 2 };
         for (int i = 0; i < 3; ++i) {
             RECT r = { segX + i * segW, segY, segX + (i + 1) * segW, segY + segH };
             bool active = layoutMode == modes[i];
@@ -2620,12 +2743,6 @@ void JopApp::clearSelectedNote() {
     dirty = false;
     previewDirty = true;
     previewLinks.clear();
-    wysiwygLineBreaks.clear();
-    wysiwygBreaksRemoved = 0;
-    wysiwygLossWarned = false;
-
-    wysiwygUnsafe = false;
-    wysiwygUnsafeReason.clear();
     if (titleEdit) SetWindowTextW(titleEdit, L"");
     if (editor) SetWindowTextW(editor, L"");
     loading = false;
@@ -2692,545 +2809,21 @@ std::vector<PreviewLink> applyPreviewLinks(HWND hwnd, const std::vector<md::RtfL
     return ranges;
 }
 
-static bool isMonoFace(const wchar_t* face) {
-    return _wcsicmp(face, L"Courier New") == 0 || _wcsicmp(face, L"Consolas") == 0 || _wcsicmp(face, L"Lucida Console") == 0;
-}
-
-static int countInlineLineBreaks(std::wstring s) {
-    while (!s.empty() && (s.back() == L'\n' || s.back() == L'\r')) s.pop_back();
-    int n = 0;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] != L'\n') continue;
-        if ((i > 0 && s[i - 1] == L'\n') || (i + 1 < s.size() && s[i + 1] == L'\n')) continue;
-        ++n;
-    }
-    return n;
-}
-
-static std::wstring detectWysiwygUnsafeFeatures(const std::wstring& markdown) {
-    std::vector<std::wstring> feats;
-    auto add = [&](const wchar_t* s) {
-        for (const auto& f : feats) if (f == s) return;
-        feats.push_back(s);
-    };
-    auto lines = util::split(normalizeLf(markdown), L'\n', true);
-    auto isSimpleBrTag = [](const std::wstring& t) {
-        size_t gt = t.find(L'>');
-        if (gt == std::wstring::npos || gt < 3) return false;
-        if (t[0] != L'<' || towlower(t[1]) != L'b' || towlower(t[2]) != L'r') return false;
-        for (size_t k = 3; k < gt; ++k) {
-            if (t[k] != L' ' && t[k] != L'/') return false;
-        }
-        return true;
-    };
-    bool inFence = false;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        std::wstring line = lines[i];
-        std::wstring tr = util::trim(line);
-        if (util::startsWith(tr, L"```") || util::startsWith(tr, L"~~~")) {
-            std::wstring rest = util::trim(tr.substr(3));
-            if (!inFence) {
-                inFence = true;
-                if (!rest.empty()) add(L"code block languages");
-            } else {
-                inFence = false;
-            }
-            continue;
-        }
-        if (inFence || tr.empty()) continue;
-        if (tr.find(L'|') != std::wstring::npos) {
-            bool likely = tr.front() == L'|' || tr.back() == L'|';
-            if (i + 1 < lines.size()) {
-                std::wstring next = util::trim(lines[i + 1]);
-                if (next.find(L'|') != std::wstring::npos && next.find(L"---") != std::wstring::npos) likely = true;
-            }
-            if (likely) add(L"tables");
-        }
-        wchar_t c0 = tr[0];
-        if (c0 == L'-' || c0 == L'*' || c0 == L'_') {
-            bool all = true;
-            int cnt = 0;
-            for (wchar_t c : tr) {
-                if (c == c0) ++cnt;
-                else if (c != L' ' && c != L'\t') { all = false; break; }
-            }
-            if (all && cnt >= 3) add(L"horizontal rules");
-        }
-        size_t lead = line.find_first_not_of(L" \t");
-        if (lead != std::wstring::npos && lead >= 2 && lead < line.size()) {
-            wchar_t lc = line[lead];
-            bool marker = (lc == L'-' || lc == L'*' || lc == L'+');
-            if (!marker && lc >= L'0' && lc <= L'9') {
-                size_t d = lead;
-                while (d < line.size() && line[d] >= L'0' && line[d] <= L'9') ++d;
-                marker = (d < line.size() && line[d] == L'.');
-            }
-            if (marker) add(L"nested lists");
-        }
-        if (line.find(L"![") != std::wstring::npos || tr.find(L"<img") != std::wstring::npos) add(L"images");
-        if (tr[0] == L'<' && tr.find(L'>') != std::wstring::npos && !isSimpleBrTag(tr)) add(L"HTML blocks");
-        if (tr.size() >= 6 && tr[0] == L'#') {
-            size_t h = 0;
-            while (h < tr.size() && tr[h] == L'#') ++h;
-            if (h >= 5 && h < tr.size() && tr[h] == L' ') add(L"level 5-6 headings");
-        }
-        if (tr.find(L"$$") != std::wstring::npos || tr.find(L"\\[") != std::wstring::npos) add(L"math");
-        if (tr.size() > 2 && tr[0] == L'[' && tr.find(L"]:") != std::wstring::npos) add(L"reference links");
-        if (tr.find(L"[^") != std::wstring::npos) add(L"footnotes");
-    }
-    if (feats.empty()) return L"complex Markdown";
-    std::wstring out;
-    for (size_t i = 0; i < feats.size() && i < 3; ++i) {
-        if (i) out += L", ";
-        out += feats[i];
-    }
-    if (feats.size() > 3) out += L" and other blocks";
-    return out;
-}
-
-std::wstring JopApp::richTextToMarkdown() {
-    if (!preview) return L"";
-    CHARRANGE savedSel = {};
-    SendMessageW(preview, EM_EXGETSEL, 0, (LPARAM)&savedSel);
-    std::wstring text = getRichDocText(preview);
-    if (text.empty()) {
-        SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&savedSel);
-        return L"";
-    }
-    int baseY = previewFontSize * 20;
-    auto cfAt = [&](int cp, CHARFORMAT2W& cf) {
-        CHARRANGE cr = { cp, cp + 1 };
-        SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&cr);
-        cf = CHARFORMAT2W();
-        cf.cbSize = sizeof(cf);
-        SendMessageW(preview, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
-    };
-    auto pfAt = [&](int cp, PARAFORMAT2& pf) {
-        CHARRANGE cr = { cp, cp + 1 };
-        SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&cr);
-        pf = PARAFORMAT2();
-        pf.cbSize = sizeof(pf);
-        SendMessageW(preview, EM_GETPARAFORMAT, 0, (LPARAM)&pf);
-    };
-    auto escapeMd = [](const std::wstring& in) {
-        std::wstring out;
-        out.reserve(in.size() + 8);
-        for (wchar_t c : in) {
-            if (c == L'\\' || c == L'*' || c == L'_' || c == L'`' || c == L'[' || c == L']' || c == L'~' || c == L'#')
-                out += L'\\';
-            out += c;
-        }
-        return out;
-    };
-    auto linkTargetAt = [&](int cp) {
-        for (const auto& l : previewLinks) {
-            if (cp >= l.cpMin && cp < l.cpMax) return l.target;
-        }
-        return std::wstring();
-    };
-    auto breakKindAt = [&](int cp) {
-        auto it = std::lower_bound(wysiwygLineBreaks.begin(), wysiwygLineBreaks.end(), (long)cp,
-            [](const WysiwygLineBreak& a, long v) { return a.pos < v; });
-        if (it != wysiwygLineBreaks.end() && it->pos == cp) return it->kind;
-        return 0;
-    };
-
-    std::wstring out;
-    bool inCode = false;
-    int prevKind = -1;
-    size_t pos = 0;
-    while (pos <= text.size()) {
-        size_t cr = text.find(L'\r', pos);
-        size_t end = cr == std::wstring::npos ? text.size() : cr;
-        std::wstring line = text.substr(pos, end - pos);
-        int paraStart = (int)pos;
-        int len = (int)line.size();
-        pos = cr == std::wstring::npos ? text.size() + 1 : cr + 1;
-        size_t te = line.size();
-        while (te > 0 && (line[te - 1] == L' ' || line[te - 1] == L'\t')) --te;
-        if (te == 0) continue;
-
-        PARAFORMAT2 pf = {};
-        pfAt(paraStart, pf);
-        int first = 0;
-        while (first < len && (line[first] == L' ' || line[first] == L'\t')) ++first;
-        if (first >= len) continue;
-        CHARFORMAT2W firstCf = {};
-        cfAt(paraStart + first, firstCf);
-
-        bool codeLine = isMonoFace(firstCf.szFaceName) && pf.dxRightIndent >= 40;
-        if (codeLine) {
-            for (int ci = first; ci < len; ++ci) {
-                if (line[ci] == L' ' || line[ci] == L'\t') continue;
-                CHARFORMAT2W ccf = {};
-                cfAt(paraStart + ci, ccf);
-                if (!isMonoFace(ccf.szFaceName)) { codeLine = false; break; }
-            }
-        }
-        if (codeLine) {
-            if (!inCode) {
-                if (!out.empty()) out += L"\n\n";
-                out += L"```\n";
-                inCode = true;
-            }
-            std::wstring raw;
-            for (int ci = 0; ci < len; ++ci) {
-                if (breakKindAt(paraStart + ci)) {
-                    raw += L'\n';
-                    bool markerChar = (wysiwygSoftMarker && line[ci] == wysiwygSoftMarker) || (wysiwygHardMarker && line[ci] == wysiwygHardMarker) || (wysiwygBrMarker && line[ci] == wysiwygBrMarker);
-                    if (markerChar && ci + 1 < len && line[ci + 1] == L' ') ++ci;
-                } else if (ci < (int)te || line[ci] != L' ') {
-                    raw += line[ci];
-                }
-            }
-            for (auto& ch : raw) if (ch == L'\v') ch = L'\n';
-            out += raw;
-            out += L"\n";
-            prevKind = 2;
-            continue;
-        }
-        if (inCode) {
-            out += L"```";
-            inCode = false;
-            prevKind = 2;
-        }
-
-        bool isList = false;
-        std::wstring listPrefix;
-        int contentStart = 0;
-        int depth = std::max(1, (int)(pf.dxStartIndent / 340));
-        std::wstring indent((size_t)std::max(0, depth - 1) * 2, L' ');
-        if (line[0] == 0x2022 || line[0] == 0x00B7) {
-            isList = true;
-            contentStart = 1;
-            while (contentStart < len && (line[contentStart] == L' ' || line[contentStart] == L'\t')) ++contentStart;
-            listPrefix = indent + L"- ";
-        } else if (len >= 3 && line[0] == L'[' && (line[1] == L' ' || line[1] == L'x' || line[1] == L'X') && line[2] == L']') {
-            isList = true;
-            bool checked = (line[1] == L'x' || line[1] == L'X');
-            contentStart = 3;
-            while (contentStart < len && (line[contentStart] == L' ' || line[contentStart] == L'\t')) ++contentStart;
-            listPrefix = indent + (checked ? L"- [x] " : L"- [ ] ");
-        } else {
-            int j = 0;
-            while (j < len && line[j] >= L'0' && line[j] <= L'9') ++j;
-            if (j > 0 && j + 1 < len && line[j] == L'.' && (line[j + 1] == L' ' || line[j + 1] == L'\t')) {
-                isList = true;
-                contentStart = j + 1;
-                while (contentStart < len && (line[contentStart] == L' ' || line[contentStart] == L'\t')) ++contentStart;
-                listPrefix = indent + line.substr(0, (size_t)j + 1) + L" ";
-            }
-        }
-
-        int quoteDepth = 0;
-        int headingLevel = 0;
-        if (!isList && pf.dxStartIndent >= 250 && (firstCf.dwEffects & CFE_ITALIC)) {
-            quoteDepth = std::max(1, (int)(pf.dxStartIndent / 280));
-        }
-        if (!isList && quoteDepth == 0 && (firstCf.dwEffects & CFE_BOLD)) {
-            int diff = (int)firstCf.yHeight - baseY;
-            if (diff >= 140) headingLevel = 1;
-            else if (diff >= 70) headingLevel = 2;
-            else if (diff >= 30) headingLevel = 3;
-            else if (diff >= 10) headingLevel = 4;
-        }
-
-        struct RunStyle {
-            bool bold = false, italic = false, strike = false, link = false, mono = false;
-            std::wstring target;
-        };
-        std::vector<RunStyle> st((size_t)len);
-        for (int i = contentStart; i < len; ++i) {
-            CHARFORMAT2W cf = {};
-            cfAt(paraStart + i, cf);
-            RunStyle s;
-            s.bold = (cf.dwEffects & CFE_BOLD) != 0;
-            s.italic = (cf.dwEffects & CFE_ITALIC) != 0;
-            s.strike = (cf.dwEffects & CFE_STRIKEOUT) != 0;
-            s.mono = isMonoFace(cf.szFaceName);
-            s.link = (cf.dwEffects & CFE_LINK) != 0;
-            if (s.link) s.target = linkTargetAt(paraStart + i);
-            st[(size_t)i] = s;
-        }
-        bool suppressBold = headingLevel > 0;
-        bool suppressItalic = quoteDepth > 0;
-        std::wstring inlineMd;
-        int i = contentStart;
-        while (i < len) {
-            int brk = breakKindAt(paraStart + i);
-            if (brk) {
-                if (brk == 1) inlineMd += L"\n";
-                else if (brk == 2) inlineMd += L"  \n";
-                else inlineMd += L"<br/>";
-                bool markerChar = (wysiwygSoftMarker && line[i] == wysiwygSoftMarker) || (wysiwygHardMarker && line[i] == wysiwygHardMarker) || (wysiwygBrMarker && line[i] == wysiwygBrMarker);
-                ++i;
-                if (markerChar && i < len && line[i] == L' ') ++i;
-                continue;
-            }
-            RunStyle s = st[(size_t)i];
-            int j = i + 1;
-            while (j < len) {
-                if (breakKindAt(paraStart + j)) break;
-                const RunStyle& t = st[(size_t)j];
-                if (t.bold != s.bold || t.italic != s.italic || t.strike != s.strike || t.mono != s.mono || t.link != s.link || t.target != s.target) break;
-                ++j;
-            }
-            std::wstring chunk = line.substr((size_t)i, (size_t)(j - i));
-            size_t lead = 0, trail = 0;
-            while (lead < chunk.size() && (chunk[lead] == L' ' || chunk[lead] == L'\t')) ++lead;
-            while (trail < chunk.size() - lead && (chunk[chunk.size() - 1 - trail] == L' ' || chunk[chunk.size() - 1 - trail] == L'\t')) ++trail;
-            std::wstring spacesBefore = chunk.substr(0, lead);
-            std::wstring spacesAfter = trail ? chunk.substr(chunk.size() - trail) : L"";
-            std::wstring core = chunk.substr(lead, chunk.size() - lead - trail);
-            if (!core.empty()) {
-                std::wstring piece;
-                if (s.mono) {
-                    if (core.find(L'`') != std::wstring::npos) piece = L"`` " + core + L" ``";
-                    else piece = L"`" + core + L"`";
-                } else {
-                    bool ital = s.italic && !suppressItalic;
-                    piece = escapeMd(core);
-                    if (s.link && !s.target.empty()) piece = L"[" + piece + L"](" + s.target + L")";
-                    std::wstring open, close;
-                    if (s.strike) open += L"~~";
-                    if (s.bold && !suppressBold && ital) open += L"***";
-                    else if (s.bold && !suppressBold) open += L"**";
-                    else if (ital) open += L"*";
-                    if (ital) close = L"*" + close;
-                    if (s.bold && !suppressBold) close = (ital ? L"***" : L"**") + close;
-                    if (s.strike) close += L"~~";
-                    piece = open + piece + close;
-                }
-                inlineMd += spacesBefore + piece + spacesAfter;
-            } else {
-                inlineMd += spacesBefore;
-            }
-            i = j;
-        }
-        std::wstring mdLine;
-        int kind = 0;
-        if (isList) {
-            mdLine = listPrefix + inlineMd;
-            kind = 1;
-        } else if (headingLevel > 0) {
-            mdLine = std::wstring((size_t)headingLevel, L'#') + L" " + inlineMd;
-        } else if (quoteDepth > 0) {
-            for (int q = 0; q < quoteDepth; ++q) mdLine += L"> ";
-            mdLine += inlineMd;
-        } else {
-            mdLine = inlineMd;
-        }
-        for (size_t k = 0; k < mdLine.size(); ++k) {
-            if (mdLine[k] == L'\v') mdLine.replace(k, 1, L"  \n");
-        }
-        if (mdLine.empty()) continue;
-        if (!out.empty()) {
-            if (prevKind == 1 && kind == 1) out += L"\n";
-            else out += L"\n\n";
-        }
-        out += mdLine;
-        prevKind = kind;
-    }
-    if (inCode) out += L"```";
-    SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&savedSel);
-    return out;
-}
-
-void JopApp::handleWysiwygChange() {
-    if (loading || layoutMode != 3 || wysiwygUnsafe || !hasNote || currentNote.deletedTime > 0) return;
-    std::wstring cur = getRichDocText(preview);
-    std::wstring old = wysiwygLastText;
-    size_t oldLen = old.size(), newLen = cur.size();
-    size_t p = 0;
-    while (p < oldLen && p < newLen && old[p] == cur[p]) ++p;
-    size_t s = 0;
-    while (s < oldLen - p && s < newLen - p && old[oldLen - 1 - s] == cur[newLen - 1 - s]) ++s;
-    long oldTail = (long)(oldLen - s);
-    long delta = (long)newLen - (long)oldLen;
-    for (auto it = wysiwygLineBreaks.begin(); it != wysiwygLineBreaks.end();) {
-        if (it->pos >= oldTail) { it->pos += delta; ++it; }
-        else if (it->pos >= (long)p) { it = wysiwygLineBreaks.erase(it); ++wysiwygBreaksRemoved; }
-        else ++it;
-    }
-    for (auto& l : previewLinks) {
-        if (l.cpMax <= (long)p) continue;
-        if (l.cpMin >= oldTail) { l.cpMin += delta; l.cpMax += delta; continue; }
-        long a0 = l.cpMin, a1 = l.cpMax;
-        long n0 = a0 <= (long)p ? a0 : (a0 >= oldTail ? a0 + delta : (long)p);
-        long n1 = a1 <= (long)p ? a1 : (a1 >= oldTail ? a1 + delta : (long)(newLen - s));
-        if (n1 < n0) n1 = n0;
-        l.cpMin = n0; l.cpMax = n1;
-    }
-    wysiwygLastText = cur;
-    dirty = true;
-    KillTimer(hwnd, TIMER_SAVE);
-    SetTimer(hwnd, TIMER_SAVE, 450, nullptr);
-}
-
 void JopApp::renderPreview() {
     if (!preview || !hasNote) return;
     RECT prc = {};
     GetClientRect(preview, &prc);
     int maxImageW = std::max(120, (int)prc.right - 24);
-    bool isWys = (layoutMode == 3);
-    static const wchar_t kMarkerPool[] = { 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x034F };
-    std::wstring normBody = normalizeLf(currentNote.body);
-    std::vector<wchar_t> avail;
-    for (wchar_t c : kMarkerPool) {
-        if (normBody.find(c) == std::wstring::npos) avail.push_back(c);
-    }
     std::vector<md::RtfLink> links;
-    std::wstring rtf;
-    bool ok = true;
-    bool markerUnavailable = false;
-    auto renderWith = [&](md::RtfLineMarkers* lm, std::vector<md::RtfLink>* l) {
-        return md::renderRtf(currentNote.body, previewFontSize,
-            [this](const std::wstring& src, int maxW) { return ui::rtfImageForUrl(store, src, maxW); }, maxImageW, l, darkMode, lm);
-    };
-    if (isWys) {
-        bool loaded = false;
-        if (avail.size() >= 3) {
-            for (size_t a = 0; a < avail.size() && !loaded; ++a) {
-                for (size_t b = 0; b < avail.size() && !loaded; ++b) {
-                    if (b == a) continue;
-                    for (size_t c = 0; c < avail.size() && !loaded; ++c) {
-                        if (c == a || c == b) continue;
-                        md::RtfLineMarkers lm;
-                        lm.soft = avail[a];
-                        lm.hard = avail[b];
-                        lm.br = avail[c];
-                        std::vector<md::RtfLink> tryLinks;
-                        std::wstring tryRtf = renderWith(&lm, &tryLinks);
-                        if (!previewDirty && tryRtf == lastRenderedRtf) return;
-                        loading = true;
-                        bool okTry = loadRtf(preview, tryRtf, false);
-                        std::wstring t = getRichDocText(preview);
-                        int softFound = 0, hardFound = 0, brFound = 0;
-                        for (wchar_t ch : t) {
-                            if (ch == lm.soft) ++softFound;
-                            else if (ch == lm.hard) ++hardFound;
-                            else if (ch == lm.br) ++brFound;
-                        }
-                        if (okTry && softFound == lm.softCount && hardFound == lm.hardCount && brFound == lm.brCount) {
-                            rtf = tryRtf;
-                            links = tryLinks;
-                            ok = okTry;
-                            wysiwygSoftMarker = lm.soft;
-                            wysiwygHardMarker = lm.hard;
-                            wysiwygBrMarker = lm.br;
-                            loaded = true;
-                        } else {
-                            loading = false;
-                        }
-                    }
-                }
-            }
-        }
-        if (!loaded) {
-            markerUnavailable = true;
-            wysiwygSoftMarker = 0;
-            wysiwygHardMarker = 0;
-            wysiwygBrMarker = 0;
-            rtf = renderWith(nullptr, &links);
-            loading = true;
-            ok = loadRtf(preview, rtf, true);
-        }
-    } else {
-        rtf = renderWith(nullptr, &links);
-        if (!previewDirty && rtf == lastRenderedRtf) return;
-        loading = true;
-        ok = loadRtf(preview, rtf, true);
-    }
-    wysiwygLineBreaks.clear();
-    wysiwygBreaksRemoved = 0;
-    wysiwygLossWarned = false;
-    if (isWys && !markerUnavailable) {
-        std::wstring t = getRichDocText(preview);
-        std::vector<WysiwygLineBreak> found;
-        for (size_t i = 0; i < t.size(); ++i) {
-            int kind = 0;
-            if (wysiwygSoftMarker && t[i] == wysiwygSoftMarker) kind = 1;
-            else if (wysiwygHardMarker && t[i] == wysiwygHardMarker) kind = 2;
-            else if (wysiwygBrMarker && t[i] == wysiwygBrMarker) kind = 3;
-            if (kind) found.push_back({ (long)i, kind });
-        }
-        std::vector<bool> removed(found.size(), false);
-        for (size_t k = found.size(); k > 0; --k) {
-            CHARRANGE cr = { found[k - 1].pos, found[k - 1].pos + 1 };
-            SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&cr);
-            int before = (int)SendMessageW(preview, WM_GETTEXTLENGTH, 0, 0);
-            SendMessageW(preview, EM_REPLACESEL, FALSE, (LPARAM)L"");
-            int after = (int)SendMessageW(preview, WM_GETTEXTLENGTH, 0, 0);
-            removed[k - 1] = after < before;
-        }
-        long removedBefore = 0;
-        for (size_t k = 0; k < found.size(); ++k) {
-            long pos = found[k].pos - removedBefore;
-            wysiwygLineBreaks.push_back({ pos, found[k].kind });
-            if (removed[k]) ++removedBefore;
-        }
-    }
+    std::wstring rtf = md::renderRtf(currentNote.body, previewFontSize,
+        [this](const std::wstring& src, int maxW) { return ui::rtfImageForUrl(store, src, maxW); }, maxImageW, &links, darkMode);
+    if (!previewDirty && rtf == lastRenderedRtf) return;
+    loading = true;
+    bool ok = loadRtf(preview, rtf, true);
     previewLinks = applyPreviewLinks(preview, links);
     if (!ok) util::logLine(util::format(L"renderPreview: RTF load failed (rtfLen=%d, chars=%d)", (int)rtf.size(), (int)SendMessageW(preview, WM_GETTEXTLENGTH, 0, 0)));
     lastRenderedRtf = rtf;
     previewDirty = false;
-    if (isWys) {
-        std::wstring rt = richTextToMarkdown();
-        std::wstring orig = normalizeLf(currentNote.body);
-        auto compareForm = [](std::wstring s) {
-            while (!s.empty() && (s.back() == L'\n' || s.back() == L'\r')) s.pop_back();
-            std::wstring out;
-            for (size_t i = 0; i < s.size(); ++i) {
-                wchar_t c = s[i];
-                if (c == L'\r') continue;
-                if (c == L'\n') {
-                    bool prevNl = (i > 0 && s[i - 1] == L'\n');
-                    bool nextNl = (i + 1 < s.size() && s[i + 1] == L'\n');
-                    if (prevNl || nextNl) out += L'\n';
-                    else {
-                        while (!out.empty() && (out.back() == L' ' || out.back() == L'\t')) out.pop_back();
-                        out += L' ';
-                    }
-                } else out += c;
-            }
-            return out;
-        };
-        auto normSimpleBr = [](std::wstring s) {
-            std::wstring r;
-            for (size_t i = 0; i < s.size(); ++i) {
-                if (s[i] == L'<') {
-                    size_t gt = s.find(L'>', i);
-                    if (gt != std::wstring::npos && gt >= i + 3 &&
-                        towlower(s[i + 1]) == L'b' && towlower(s[i + 2]) == L'r') {
-                        bool br = true;
-                        for (size_t k = i + 3; k < gt; ++k) {
-                            if (s[k] != L' ' && s[k] != L'/') { br = false; break; }
-                        }
-                        if (br) {
-                            r += L"<br/>";
-                            i = gt;
-                            continue;
-                        }
-                    }
-                }
-                r += s[i];
-            }
-            return r;
-        };
-        bool same = (compareForm(normSimpleBr(rt)) == compareForm(normSimpleBr(orig)));
-        wysiwygUnsafe = (currentNote.deletedTime == 0) && (markerUnavailable || !same);
-        if (wysiwygUnsafe) wysiwygUnsafeReason = markerUnavailable ? std::wstring(L"line breaks") : detectWysiwygUnsafeFeatures(orig);
-        else wysiwygUnsafeReason.clear();
-        bool canEdit = (currentNote.deletedTime == 0) && !wysiwygUnsafe;
-        SendMessageW(preview, EM_SETREADONLY, canEdit ? FALSE : TRUE, 0);
-        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | (canEdit ? ENM_CHANGE : 0));
-        wysiwygLastText = getRichDocText(preview);
-        SendMessageW(preview, EM_SETMODIFY, FALSE, 0);
-        SendMessageW(preview, EM_EMPTYUNDOBUFFER, 0, 0);
-    } else {
-        wysiwygUnsafe = false;
-        wysiwygUnsafeReason.clear();
-    }
     loading = false;
 }
 
@@ -3261,12 +2854,12 @@ void JopApp::loadNote(const std::wstring& id) {
     previewDirty = true;
     lastRenderedRtf.clear();
     loading = false;
-    if (layoutMode != 0) renderPreview();
+    if (layoutMode == 1) renderPreview();
     else previewDirty = true;
+    if (layoutMode == 2) applyMarkdownStyles();
     if (preview) {
-        bool editable = (layoutMode == 3 && n.deletedTime == 0 && !wysiwygUnsafe);
-        SendMessageW(preview, EM_SETREADONLY, editable ? FALSE : TRUE, 0);
-        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK | (editable ? ENM_CHANGE : 0));
+        SendMessageW(preview, EM_SETREADONLY, TRUE, 0);
+        SendMessageW(preview, EM_SETEVENTMASK, 0, ENM_LINK);
     }
     layoutChildren();
     updateWindowTitle();
@@ -3277,23 +2870,10 @@ bool JopApp::commitEditor(bool renderNow) {
     if (loading || !hasNote) return false;
     if (currentNote.deletedTime > 0) { dirty = false; return false; }
     std::wstring title = getWindowTextStr(titleEdit);
-    std::wstring body = (layoutMode == 3)
-        ? (wysiwygUnsafe ? normalizeLf(currentNote.body) : normalizeLf(richTextToMarkdown()))
-        : normalizeLf(getRichText(editor));
-    if (layoutMode == 3 && !wysiwygUnsafe) {
-        int lost = countInlineLineBreaks(normalizeLf(currentNote.body)) - countInlineLineBreaks(body);
-        if (lost > wysiwygBreaksRemoved) {
-            KillTimer(hwnd, TIMER_SAVE);
-            if (renderNow || !wysiwygLossWarned) {
-                showToast(L"Not saved: WYSIWYG would remove a line break. Use Editor or Split view.", 5000);
-                wysiwygLossWarned = true;
-            }
-            return false;
-        }
-    }
+    std::wstring body = normalizeLf(getRichText(editor));
     if (title == currentNote.title && body == currentNote.body) {
         if (dirty) dirty = false;
-        if (renderNow && previewDirty) renderPreview();
+        if (renderNow && previewDirty && layoutMode == 1) renderPreview();
         return true;
     }
     bool bodyChanged = body != currentNote.body;
@@ -3305,15 +2885,8 @@ bool JopApp::commitEditor(bool renderNow) {
     }
     dirty = false;
     updateNoteListItem();
-    if (layoutMode == 3) {
-        previewDirty = false;
-        updateWindowTitle();
-        InvalidateRect(hwnd, nullptr, FALSE);
-        if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
-        return true;
-    }
     if (bodyChanged) previewDirty = true;
-    if (renderNow || layoutMode != 0) renderPreview();
+    if (renderNow || layoutMode == 1) renderPreview();
     updateWindowTitle();
     InvalidateRect(hwnd, nullptr, FALSE);
     if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
@@ -3321,10 +2894,14 @@ bool JopApp::commitEditor(bool renderNow) {
 }
 
 void JopApp::handleEditorChange() {
-    if (loading || !hasNote || currentNote.deletedTime > 0) return;
+    if (loading || applyingStyles || !hasNote || currentNote.deletedTime > 0) return;
     dirty = true;
     KillTimer(hwnd, TIMER_SAVE);
     SetTimer(hwnd, TIMER_SAVE, 450, nullptr);
+    if (layoutMode == 2) {
+        KillTimer(hwnd, TIMER_STYLE);
+        SetTimer(hwnd, TIMER_STYLE, 150, nullptr);
+    }
 }
 
 void JopApp::handleTitleChange() {
@@ -3699,7 +3276,7 @@ HMENU JopApp::buildMainMenu() const {
     HMENU viewM = CreatePopupMenu();
     AppendMenuW(viewM, MF_STRING | (layoutMode == 0 ? MF_CHECKED : 0), CMD_LAYOUT_EDITOR, L"Editor only\tCtrl+1");
     AppendMenuW(viewM, MF_STRING | (layoutMode == 1 ? MF_CHECKED : 0), CMD_LAYOUT_SPLIT, L"Split\tCtrl+2");
-    AppendMenuW(viewM, MF_STRING | (layoutMode == 3 ? MF_CHECKED : 0), CMD_LAYOUT_WYSIWYG, L"WYSIWYG\tCtrl+4");
+    AppendMenuW(viewM, MF_STRING | (layoutMode == 2 ? MF_CHECKED : 0), CMD_LAYOUT_STYLED, L"Styled\tCtrl+3");
     AppendMenuW(viewM, MF_STRING | (distractionFree ? MF_CHECKED : 0), CMD_DISTRACTION_FREE, L"Distraction-free mode\tF11");
     AppendMenuW(viewM, MF_STRING | (darkMode ? MF_CHECKED : 0), CMD_TOGGLE_DARK_MODE, L"Dark mode\tCtrl+Shift+M");
     HMENU dfColorMenu = CreatePopupMenu();
@@ -3806,7 +3383,7 @@ void JopApp::showShortcuts() {
         L"Views\n"
         L"  Ctrl+1            Editor only\n"
         L"  Ctrl+2            Split\n"
-        L"  Ctrl+4            WYSIWYG\n"
+        L"  Ctrl+3            Styled\n"
         L"  Ctrl++ / Ctrl+=   Zoom in\n"
         L"  Ctrl+-            Zoom out\n"
         L"  Ctrl+0            Reset zoom\n"
@@ -3817,7 +3394,7 @@ void JopApp::showShortcuts() {
         L"  Esc               Leave distraction-free mode\n"
         L"  Ctrl+Shift+B      Show or hide the sidebar\n"
         L"  Ctrl+Shift+L      Show or hide the note list\n"
-        L"  Ctrl+E            Focus the editor or WYSIWYG view\n"
+        L"  Ctrl+E            Focus the editor\n"
         L"  Ctrl+F / Ctrl+P   Search notes\n"
         L"  Alt+Up / Alt+Down Previous or next note\n"
         L"  Alt+Shift+Up/Down Move note in custom order\n\n"
@@ -3985,7 +3562,6 @@ void JopApp::formatLink() {
 
 void JopApp::attachFile() {
     if (!ensureActiveNote()) return;
-    if (layoutMode == 3) { showToast(L"Switch to Editor or Split view to attach a file.", 3200); return; }
     wchar_t file[MAX_PATH] = {};
     OPENFILENAMEW ofn = { sizeof(ofn) };
     ofn.hwndOwner = hwnd;
@@ -4013,58 +3589,6 @@ void JopApp::attachFile() {
 }
 
 void JopApp::applyToolbarCommand(int cmd) {
-    if (layoutMode == 3) {
-        if (!ensureActiveNote()) return;
-        if (wysiwygUnsafe) {
-            showToast(L"WYSIWYG editing is off for this note. Use Editor or Split view.", 3200);
-            return;
-        }
-        if (cmd == CMD_FORMAT_CODE) {
-            if (!preview) return;
-            SetFocus(preview);
-            CHARRANGE cr = {};
-            SendMessageW(preview, EM_EXGETSEL, 0, (LPARAM)&cr);
-            if (cr.cpMax <= cr.cpMin) {
-                SendMessageW(preview, EM_REPLACESEL, TRUE, (LPARAM)L"code");
-                cr.cpMax = cr.cpMin + 4;
-                SendMessageW(preview, EM_EXSETSEL, 0, (LPARAM)&cr);
-            }
-            CHARFORMAT2W cur = {};
-            cur.cbSize = sizeof(cur);
-            SendMessageW(preview, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cur);
-            bool on = isMonoFace(cur.szFaceName);
-            CHARFORMAT2W set = {};
-            set.cbSize = sizeof(set);
-            set.dwMask = CFM_FACE;
-            wcscpy(set.szFaceName, on ? L"Tahoma" : L"Courier New");
-            SendMessageW(preview, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&set);
-            handleWysiwygChange();
-            return;
-        }
-        if (cmd == CMD_FORMAT_CODE_BLOCK) {
-            showToast(L"Switch to Editor or Split view for code blocks.", 3000);
-            return;
-        }
-        DWORD mask = 0, effect = 0;
-        if (cmd == CMD_FORMAT_BOLD) { mask = CFM_BOLD; effect = CFE_BOLD; }
-        else if (cmd == CMD_FORMAT_ITALIC) { mask = CFM_ITALIC; effect = CFE_ITALIC; }
-        else if (cmd == CMD_FORMAT_STRIKE) { mask = CFM_STRIKEOUT; effect = CFE_STRIKEOUT; }
-        if (mask && preview) {
-            SetFocus(preview);
-            CHARFORMAT2W cf = {};
-            cf.cbSize = sizeof(cf);
-            cf.dwMask = mask;
-            SendMessageW(preview, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
-            bool on = (cf.dwEffects & effect) != 0;
-            cf.dwMask = mask;
-            cf.dwEffects = on ? 0 : effect;
-            SendMessageW(preview, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
-            handleWysiwygChange();
-            return;
-        }
-        showToast(L"Switch to Editor or Split view for this formatting.", 3000);
-        return;
-    }
     switch (cmd) {
         case CMD_FORMAT_BOLD: formatWrap(L"**", L"**", L"bold text"); break;
         case CMD_FORMAT_ITALIC: formatWrap(L"*", L"*", L"italic text"); break;
@@ -4121,7 +3645,7 @@ void JopApp::executeCommand(int cmd) {
         case CMD_SAVE: if (commitEditor(true)) showToast(L"Saved.", 1400); break;
         case CMD_SYNC: syncNow(); break;
         case CMD_FOCUS_SEARCH: focusSearch(); break;
-        case CMD_FOCUS_EDITOR: if (hasNote && currentNote.deletedTime == 0) { if (layoutMode == 3) SetFocus(preview); else SetFocus(editor); } break;
+        case CMD_FOCUS_EDITOR: if (hasNote && currentNote.deletedTime == 0) SetFocus(editor); break;
         case CMD_SETTINGS: openSettings(false); break;
         case CMD_EXIT: PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
         case CMD_IMPORT_JEX: importJexFile(); break;
@@ -4138,7 +3662,7 @@ void JopApp::executeCommand(int cmd) {
         case CMD_EXPORT_PDF: exportPdfCurrentNote(); break;
         case CMD_LAYOUT_EDITOR: setLayoutMode(0); break;
         case CMD_LAYOUT_SPLIT: setLayoutMode(1); break;
-        case CMD_LAYOUT_WYSIWYG: setLayoutMode(3); break;
+        case CMD_LAYOUT_STYLED: setLayoutMode(2); break;
         case CMD_DISTRACTION_FREE: toggleDistractionFree(); break;
         case CMD_TOGGLE_DARK_MODE: toggleDarkMode(); break;
         case CMD_ZOOM_IN: zoomView(1); break;
@@ -4812,7 +4336,7 @@ void JopApp::finishSync(SyncResult* res) {
         }
     }
     setSyncStatusFromStore();
-    if (layoutMode != 0 && hasNote) renderPreview();
+    if (layoutMode == 1 && hasNote) renderPreview();
     layoutChildren();
     InvalidateRect(hwnd, nullptr, FALSE);
 }

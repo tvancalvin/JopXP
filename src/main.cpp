@@ -19,11 +19,11 @@ const UINT_PTR TIMER_SAVE = 1;
 const UINT_PTR TIMER_SEARCH = 2;
 const UINT_PTR TIMER_TOAST = 3;
 const UINT_PTR TIMER_MINUTE = 4;
+const UINT_PTR TIMER_STYLE = 5;
 const int ID_EDITOR = 201;
 const int ID_TITLE = 202;
 const int ID_SEARCH = 203;
 const int ID_NOTELIST = 204;
-const int ID_PREVIEW = 999;
 
 bool isExecutableExt(const std::wstring& ext) {
     static const wchar_t* list[] = { L"exe", L"bat", L"cmd", L"com", L"scr", L"msi", L"vbs", L"vbe", L"js", L"jse", L"wsf", L"ps1", L"lnk", L"reg", L"hta", L"pif" };
@@ -95,7 +95,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 HMENU menu = (HMENU)wp;
                 CheckMenuItem(menu, CMD_LAYOUT_EDITOR, MF_BYCOMMAND | (app->layoutMode == 0 ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_LAYOUT_SPLIT, MF_BYCOMMAND | (app->layoutMode == 1 ? MF_CHECKED : MF_UNCHECKED));
-                CheckMenuItem(menu, CMD_LAYOUT_WYSIWYG, MF_BYCOMMAND | (app->layoutMode == 3 ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_LAYOUT_STYLED, MF_BYCOMMAND | (app->layoutMode == 2 ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_DISTRACTION_FREE, MF_BYCOMMAND | (app->distractionFree ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_DARK_MODE, MF_BYCOMMAND | (app->darkMode ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_SIDEBAR, MF_BYCOMMAND | (!app->sidebarCollapsed ? MF_CHECKED : MF_UNCHECKED));
@@ -110,7 +110,6 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (!app) break;
             int id = LOWORD(wp), code = HIWORD(wp);
             if (id == ID_EDITOR && code == EN_CHANGE) { app->handleEditorChange(); return 0; }
-            if (id == ID_PREVIEW && code == EN_CHANGE) { app->handleWysiwygChange(); return 0; }
             if (id == ID_TITLE && code == EN_CHANGE) { app->handleTitleChange(); return 0; }
             if (id == ID_SEARCH && code == EN_CHANGE) {
                 KillTimer(h, TIMER_SEARCH);
@@ -256,7 +255,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 if (app->currentNote.deletedTime == 0) {
                     int segW = 56, segX = L.editorX + L.paneW - 16 - segW * 3, segY = L.toolbar.top + 7;
                     if (segX > L.editorX + 16 + 12 * 29 + 8) {
-                        static const int layoutCmds[3] = { CMD_LAYOUT_EDITOR, CMD_LAYOUT_SPLIT, CMD_LAYOUT_WYSIWYG };
+                        static const int layoutCmds[3] = { CMD_LAYOUT_EDITOR, CMD_LAYOUT_SPLIT, CMD_LAYOUT_STYLED };
                         for (int i = 0; i < 3; ++i) {
                             RECT r = { segX + i * segW, segY, segX + (i + 1) * segW, segY + 28 };
                             if (hit(r)) {
@@ -308,6 +307,11 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == TIMER_SAVE) {
                 KillTimer(h, TIMER_SAVE);
                 app->commitEditor(true);
+                return 0;
+            }
+            if (wp == TIMER_STYLE) {
+                KillTimer(h, TIMER_STYLE);
+                app->applyMarkdownStyles();
                 return 0;
             }
             if (wp == TIMER_SEARCH) {
@@ -393,6 +397,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(h, TIMER_SEARCH);
             KillTimer(h, TIMER_TOAST);
             KillTimer(h, TIMER_MINUTE);
+            KillTimer(h, TIMER_STYLE);
             PostQuitMessage(0);
             return 0;
     }
@@ -522,7 +527,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
         { FVIRTKEY | FCONTROL, 'K', CMD_FORMAT_LINK },
         { FVIRTKEY | FCONTROL, '1', CMD_LAYOUT_EDITOR },
         { FVIRTKEY | FCONTROL, '2', CMD_LAYOUT_SPLIT },
-        { FVIRTKEY | FCONTROL, '4', CMD_LAYOUT_WYSIWYG },
+        { FVIRTKEY | FCONTROL, '3', CMD_LAYOUT_STYLED },
         { FVIRTKEY | FCONTROL, VK_OEM_PLUS, CMD_ZOOM_IN },
         { FVIRTKEY | FCONTROL | FSHIFT, VK_OEM_PLUS, CMD_ZOOM_IN },
         { FVIRTKEY | FCONTROL, VK_ADD, CMD_ZOOM_IN },

@@ -1141,33 +1141,12 @@ struct RtfRenderer {
     bool htmlSkip = false;
     std::string htmlSkipTag;
     size_t captureHtmlDepth = 0;
-    md::RtfLineMarkers* lineMarkers = nullptr;
     std::vector<md::RtfLink>* links = nullptr;
     struct ActiveLink { std::wstring target, label; };
     std::vector<ActiveLink> activeLinks;
 
-    explicit RtfRenderer(int pt, const md::ImageResolver* resolver, int maxWidthPx, std::vector<md::RtfLink>* outLinks, md::RtfLineMarkers* markers)
-        : basePt(pt < 7 ? 7 : (pt > 24 ? 24 : pt)), imageResolver(resolver), maxImageWidthPx(maxWidthPx), lineMarkers(markers), links(outLinks) {}
-
-    std::wstring markerWord(wchar_t c) {
-        return L"\\u" + num((int)(short)(unsigned short)c) + L"?";
-    }
-
-    std::wstring markCodeLines(const std::wstring& text) {
-        if (!lineMarkers || !lineMarkers->hard) return text;
-        std::wstring r;
-        r.reserve(text.size() + 64);
-        for (size_t i = 0; i < text.size();) {
-            if (text.compare(i, 6, L"\\line ") == 0) {
-                r += markerWord(lineMarkers->hard) + L"\\line ";
-                ++lineMarkers->hardCount;
-                i += 6;
-            } else {
-                r += text[i++];
-            }
-        }
-        return r;
-    }
+    explicit RtfRenderer(int pt, const md::ImageResolver* resolver, int maxWidthPx, std::vector<md::RtfLink>* outLinks)
+        : basePt(pt < 7 ? 7 : (pt > 24 ? 24 : pt)), imageResolver(resolver), maxImageWidthPx(maxWidthPx), links(outLinks) {}
     void finishLink() {
         if (activeLinks.empty()) return;
         ActiveLink a = activeLinks.back();
@@ -1489,7 +1468,7 @@ struct RtfRenderer {
         } else {
             text = codeEscape(body);
         }
-        write(markCodeLines(text));
+        write(text);
         if (capture) write(L"}");
         codeBuf.clear();
         codeLang.clear();
@@ -1580,12 +1559,7 @@ struct RtfRenderer {
             if (capture) write(L" ");
             else {
                 htmlEnsurePara();
-                if (lineMarkers && lineMarkers->br) {
-                    ++lineMarkers->brCount;
-                    write(markerWord(lineMarkers->br) + L"\\line ");
-                } else {
-                    write(L"\\line ");
-                }
+                write(L"\\line ");
             }
             return;
         }
@@ -1729,7 +1703,7 @@ struct RtfRenderer {
         if (cols < 1) cols = 1;
         if (cols > 24) cols = 24;
         // 5400 twips = 3.75 in (about 360 px at 96 dpi). This fits the split
-        // preview pane on a 1024-wide screen and still looks right in the viewer.
+        // preview pane on a 1024-wide screen and still looks right in the styled view.
         const int total = 5400;
         int width = total / cols;
         bool headerRow = false;
@@ -1834,23 +1808,13 @@ struct RtfRenderer {
         }
         if (t == MD_TEXT_BR) {
             ensureParagraph();
-            if (lineMarkers && lineMarkers->hard) {
-                ++lineMarkers->hardCount;
-                write(markerWord(lineMarkers->hard) + L"\\line ");
-            } else {
-                write(L"\\line ");
-            }
+            write(L"\\line ");
             return;
         }
         if (t == MD_TEXT_SOFTBR) {
             if (!activeLinks.empty()) activeLinks.back().label += L" ";
             ensureParagraph();
-            if (lineMarkers && lineMarkers->soft) {
-                ++lineMarkers->softCount;
-                write(markerWord(lineMarkers->soft) + L" ");
-            } else {
-                write(L" ");
-            }
+            write(L" ");
             return;
         }
         if (t == MD_TEXT_NULLCHAR) {
@@ -1921,8 +1885,8 @@ std::wstring renderHtmlDocument(const std::wstring& markdown, const std::wstring
     return doc;
 }
 
-std::wstring renderRtf(const std::wstring& markdown, int baseFontPt, const ImageResolver& imageResolver, int maxImageWidthPx, std::vector<RtfLink>* links, bool dark, RtfLineMarkers* lineMarkers) {
-    RtfRenderer r(baseFontPt, &imageResolver, maxImageWidthPx, links, lineMarkers);
+std::wstring renderRtf(const std::wstring& markdown, int baseFontPt, const ImageResolver& imageResolver, int maxImageWidthPx, std::vector<RtfLink>* links, bool dark) {
+    RtfRenderer r(baseFontPt, &imageResolver, maxImageWidthPx, links);
     r.out.reserve(markdown.size() * 4 + 1200);
     r.out += dark ? kRtfHeaderDark : kRtfHeader;
     std::wstring norm = normalizeNewlines(markdown);

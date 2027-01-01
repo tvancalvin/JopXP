@@ -37,7 +37,7 @@ enum CommandId {
     CMD_EXPORT_PDF,
     CMD_LAYOUT_EDITOR,
     CMD_LAYOUT_SPLIT,
-    CMD_LAYOUT_WYSIWYG,
+    CMD_LAYOUT_STYLED,
     CMD_DISTRACTION_FREE,
     CMD_TOGGLE_DARK_MODE,
     CMD_FORMAT_BOLD,
@@ -135,7 +135,6 @@ struct Layout {
     RECT editor = {};
     RECT preview = {};
     RECT splitter = {};
-    RECT wysiwygBanner = {};
     RECT status = {};
     RECT emptyButton = {};
     int topH = 56, statusH = 26, contentTop = 56, contentBottom = 0;
@@ -172,7 +171,7 @@ struct JopApp {
     std::wstring searchText;
     std::wstring sortBy = L"updated";
     bool sortDesc = true;
-    int layoutMode = 1; // 0 editor only, 1 split, 3 WYSIWYG
+    int layoutMode = 1; // 0 editor only, 1 split, 2 styled Markdown editor
     double splitRatio = 0.5;
     int customSidebarWidth = 0;
     int customListWidth = 0;
@@ -195,17 +194,10 @@ struct JopApp {
     bool dirty = false;
     bool previewDirty = true;
     std::wstring lastRenderedRtf;
-    std::wstring wysiwygLastText;
-    bool wysiwygUnsafe = false;
-    std::wstring wysiwygUnsafeReason;
-    struct WysiwygLineBreak { long pos = 0; int kind = 0; };
-    std::vector<WysiwygLineBreak> wysiwygLineBreaks;
-    wchar_t wysiwygSoftMarker = 0;
-    wchar_t wysiwygHardMarker = 0;
-    wchar_t wysiwygBrMarker = 0;
-    int wysiwygBreaksRemoved = 0;
-    bool wysiwygLossWarned = false;
     std::vector<PreviewLink> previewLinks;
+    std::wstring editorFace = L"Consolas";
+    std::wstring uiFace = L"Tahoma";
+    bool applyingStyles = false;
 
     int editorFontSize = 11;
     int previewFontSize = 10;
@@ -277,6 +269,7 @@ struct JopApp {
     void applySettings();
     void applyTheme();
     void applyEditorColors();
+    void applyMarkdownStyles();
     void toggleDarkMode();
     COLORREF distractionFreeBackground() const;
     void setDistractionFreeColor(int index);
@@ -370,8 +363,6 @@ struct JopApp {
     void showShortcuts();
     void openHelp();
     void selectAdjacentNote(int delta);
-    std::wstring richTextToMarkdown();
-    void handleWysiwygChange();
     void attachFile();
     void formatWrap(const std::wstring& prefix, const std::wstring& suffix, const std::wstring& placeholder);
     void formatLinePrefix(const std::wstring& prefix);

@@ -911,7 +911,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     const wchar_t* lines[8][2] = {
                         { L"New note", L"Ctrl+N" }, { L"New notebook", L"Ctrl+Shift+N" }, { L"Search notes", L"Ctrl+F" },
                         { L"Save now", L"Ctrl+S" }, { L"Synchronise now", L"Ctrl+Shift+S" }, { L"Bold / Italic / Link", L"Ctrl+B / Ctrl+I / Ctrl+K" },
-                        { L"Editor, Split, WYSIWYG", L"Buttons above the editor" }, { L"Open selected note", L"Enter in the note list" }
+                        { L"Editor, Split, Styled", L"Buttons above the editor" }, { L"Open selected note", L"Enter in the note list" }
                     };
                     for (int i = 0; i < 8; ++i) {
                         float ly = 244.0f + i * 25.0f;

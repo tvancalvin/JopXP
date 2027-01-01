@@ -15,18 +15,18 @@ kbd { font-family: "Courier New", monospace; font-weight: bold; }
 <ul>
 <li><b>Editor only</b> (<kbd>Ctrl+1</kbd>): shows the Markdown source.</li>
 <li><b>Split</b> (<kbd>Ctrl+2</kbd>): shows the Markdown source and the formatted note side by side. Drag the middle divider to change the sizes.</li>
-<li><b>WYSIWYG</b> (<kbd>Ctrl+4</kbd>): shows the formatted note and lets you edit it directly. Text, headings, bold, italic, strikethrough, simple lists, quotes, links and simple code are saved back as Markdown. Before editing, JopXP checks that the formatted note saves back to the same Markdown. If the note has tables, nested lists, horizontal rules, images, code block languages or other blocks that cannot round-trip safely, a warning bar appears and the view is read-only. The original Markdown is kept unchanged. Use Editor (<kbd>Ctrl+1</kbd>) or Split (<kbd>Ctrl+2</kbd>) to edit that note.</li>
+<li><b>Styled</b> (<kbd>Ctrl+3</kbd>): shows the Markdown source with visual styling. Headings are larger, and bold, italic, strikethrough, code, quotes, links and list markers are styled. You edit the Markdown source directly. The saved text is always plain Markdown.</li>
 </ul>
 
 <h2>Zoom</h2>
 <p>Use <b>View &gt; Zoom in</b> or <kbd>Ctrl++</kbd> (or <kbd>Ctrl+=</kbd>) to make the text larger. Use <b>View &gt; Zoom out</b> or <kbd>Ctrl+-</kbd> to make it smaller. Use <b>View &gt; Reset zoom</b> or <kbd>Ctrl+0</kbd> to return to the default size. You can also hold <kbd>Ctrl</kbd> and turn the mouse wheel.</p>
-<p>Zoom changes the active view: the editor in Editor only, the formatted note in WYSIWYG, and both panes in Split. JopXP remembers the two sizes.</p>
+<p>Zoom changes the active view: the editor in Editor only and Styled, and both panes in Split. JopXP remembers the two sizes.</p>
 
 <h2>Dark mode</h2>
 <p>Use <b>View &gt; Dark mode</b> or press <kbd>Ctrl+Shift+M</kbd> to switch between the light and dark themes. JopXP remembers your choice. The editor, preview, sidebar, note list and toolbars all use the selected theme.</p>
 
 <h2>Code snippets</h2>
-<p>The toolbar has an inline code snippet button (<kbd>&lt;/&gt;</kbd>) and a code block button next to it. Inline code wraps the selected text in backticks. In WYSIWYG view, the inline code button changes the selected text to monospace and saves it as inline code. The code block button adds a fenced code block in Editor and Split views.</p>
+<p>The toolbar has an inline code snippet button (<kbd>&lt;/&gt;</kbd>) and a code block button next to it. Inline code wraps the selected text in backticks. The code block button adds a fenced code block. Both buttons change the Markdown source in every view.</p>
 
 <h2>Resize the left panels</h2>
 <p>Move the mouse over the right edge of the sidebar or the note list. When the pointer changes to a left-right arrow, drag to set the width. JopXP remembers the widths.</p>
