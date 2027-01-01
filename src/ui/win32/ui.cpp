@@ -726,7 +726,7 @@ LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 
 namespace ui {
 const wchar_t* kAppName = L"JopXP";
-const wchar_t* kAppVersion = L"0.2.0-beta";
+const wchar_t* kAppVersion = L"0.3.0-beta";
 
 std::wstring formatCount(int n, const wchar_t* one, const wchar_t* many) {
     return util::format(L"%d %s", n, n == 1 ? one : many);
