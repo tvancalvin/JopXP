@@ -199,6 +199,8 @@ struct JopApp {
     std::wstring editorFace = L"Consolas";
     std::wstring uiFace = L"Tahoma";
     bool applyingStyles = false;
+    bool styledTextValid = false;
+    std::wstring styledText;
 
     int editorFontSize = 11;
     int previewFontSize = 10;
@@ -270,7 +272,7 @@ struct JopApp {
     void applySettings();
     void applyTheme();
     void applyEditorColors();
-    void applyMarkdownStyles();
+    void applyMarkdownStyles(bool full = true);
     void toggleDarkMode();
     COLORREF distractionFreeBackground() const;
     void setDistractionFreeColor(int index);

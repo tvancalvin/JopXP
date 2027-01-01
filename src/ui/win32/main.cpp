@@ -311,7 +311,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (wp == TIMER_STYLE) {
                 KillTimer(h, TIMER_STYLE);
-                app->applyMarkdownStyles();
+                app->applyMarkdownStyles(false);
                 return 0;
             }
             if (wp == TIMER_SEARCH) {

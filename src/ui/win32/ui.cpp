@@ -8,6 +8,7 @@
 #include <commdlg.h>
 #include <richedit.h>
 #include <richole.h>
+#include <tom.h>
 #include <objbase.h>
 #include <shellapi.h>
 #include "platform/win32/folder_dialog.h"
@@ -1212,12 +1213,90 @@ void JopApp::applyEditorColors() {
     SendMessageW(editor, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
 }
 
-void JopApp::applyMarkdownStyles() {
+bool isFenceLineAt(const std::wstring& text, size_t pos, size_t end) {
+    size_t lead = pos;
+    while (lead < end && (text[lead] == L' ' || text[lead] == L'\t')) ++lead;
+    if (end - lead < 3) return false;
+    return (text[lead] == L'`' && text[lead + 1] == L'`' && text[lead + 2] == L'`') ||
+           (text[lead] == L'~' && text[lead + 1] == L'~' && text[lead + 2] == L'~');
+}
+
+size_t lineStartAt(const std::wstring& s, size_t pos) {
+    if (pos > s.size()) pos = s.size();
+    if (pos > 0 && pos < s.size() && s[pos] == L'\n' && s[pos - 1] == L'\r') --pos;
+    while (pos > 0 && s[pos - 1] != L'\n' && s[pos - 1] != L'\r') --pos;
+    return pos;
+}
+
+size_t nextLineStart(const std::wstring& s, size_t pos) {
+    size_t i = pos;
+    while (i < s.size() && s[i] != L'\r' && s[i] != L'\n') ++i;
+    if (i >= s.size()) return s.size();
+    if (s[i] == L'\r' && i + 1 < s.size() && s[i + 1] == L'\n') return i + 2;
+    return i + 1;
+}
+
+bool fenceStateBeforeOffset(const std::wstring& text, size_t offset) {
+    bool inFence = false;
+    size_t pos = 0;
+    while (pos < text.size() && pos < offset) {
+        size_t end = pos;
+        while (end < text.size() && text[end] != L'\r' && text[end] != L'\n') ++end;
+        if (isFenceLineAt(text, pos, end)) inFence = !inFence;
+        pos = nextLineStart(text, end);
+    }
+    return inFence;
+}
+
+static const IID kIID_ITextDocument = { 0x8CC497C0, 0xA1DF, 0x11ce, { 0x80, 0x98, 0x00, 0xAA, 0x00, 0x47, 0xBE, 0x5D } };
+
+ITextDocument* editorTextDocument(HWND editor) {
+    IRichEditOle* ole = nullptr;
+    if (SendMessageW(editor, EM_GETOLEINTERFACE, 0, (LPARAM)&ole) && ole) {
+        ITextDocument* doc = nullptr;
+        HRESULT hr = ole->QueryInterface(kIID_ITextDocument, (void**)&doc);
+        ole->Release();
+        if (SUCCEEDED(hr)) return doc;
+    }
+    return nullptr;
+}
+
+void JopApp::applyMarkdownStyles(bool full) {
     if (!editor || layoutMode != 2 || !hasNote || applyingStyles) return;
+    if (!styledTextValid) full = true;
+    std::wstring text = getRichDocText(editor);
+    if (!full && text == styledText) return;
+
+    size_t rangeStart = 0, rangeEnd = text.size();
+    bool inFence = false;
+    if (!full) {
+        const std::wstring& old = styledText;
+        size_t prefix = 0;
+        size_t limit = std::min(text.size(), old.size());
+        while (prefix < limit && text[prefix] == old[prefix]) ++prefix;
+        size_t suffix = 0;
+        size_t maxSuffix = std::min(text.size() - prefix, old.size() - prefix);
+        while (suffix < maxSuffix && text[text.size() - 1 - suffix] == old[old.size() - 1 - suffix]) ++suffix;
+        size_t changeEnd = text.size() - suffix;
+        if (!text.empty()) {
+            size_t pos = changeEnd > prefix ? changeEnd - 1 : (prefix > 0 ? prefix - 1 : 0);
+            rangeStart = lineStartAt(text, pos);
+            rangeEnd = nextLineStart(text, pos);
+        }
+        if (rangeEnd < text.size()) {
+            size_t oldBoundary = rangeEnd + old.size() - text.size();
+            if (fenceStateBeforeOffset(old, oldBoundary) != fenceStateBeforeOffset(text, rangeEnd))
+                rangeEnd = text.size();
+        }
+        inFence = fenceStateBeforeOffset(text, rangeStart);
+    }
+
     applyingStyles = true;
     CHARRANGE savedSel = {};
     SendMessageW(editor, EM_EXGETSEL, 0, (LPARAM)&savedSel);
     int firstVis = (int)SendMessageW(editor, EM_GETFIRSTVISIBLELINE, 0, 0);
+    ITextDocument* undoDoc = editorTextDocument(editor);
+    if (undoDoc) undoDoc->Undo(tomSuspend, nullptr);
     SendMessageW(editor, WM_SETREDRAW, FALSE, 0);
 
     CHARFORMAT2W base = {};
@@ -1228,7 +1307,13 @@ void JopApp::applyMarkdownStyles() {
     base.crTextColor = CL_TEXT;
     wcscpy(base.szFaceName, uiFace.c_str());
     base.bCharSet = DEFAULT_CHARSET;
-    SendMessageW(editor, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&base);
+    if (full) {
+        SendMessageW(editor, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&base);
+    } else if (rangeEnd > rangeStart) {
+        CHARRANGE baseRange = { (long)rangeStart, (long)rangeEnd };
+        SendMessageW(editor, EM_EXSETSEL, 0, (LPARAM)&baseRange);
+        SendMessageW(editor, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&base);
+    }
 
     auto setRange = [&](long a, long b, DWORD mask, DWORD effects, const wchar_t* face, int yHeight, COLORREF color) {
         if (b <= a) return;
@@ -1247,12 +1332,10 @@ void JopApp::applyMarkdownStyles() {
         return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c >= 128;
     };
 
-    std::wstring text = getRichDocText(editor);
-    bool inFence = false;
     const int baseTwips = editorFontSize * 20;
     static const double headingScale[6] = { 1.7, 1.45, 1.25, 1.12, 1.05, 1.0 };
-    size_t pos = 0;
-    while (pos < text.size()) {
+    size_t pos = rangeStart;
+    while (pos < rangeEnd) {
         size_t end = pos;
         while (end < text.size() && text[end] != L'\r' && text[end] != L'\n') ++end;
         size_t next = end;
@@ -1266,7 +1349,7 @@ void JopApp::applyMarkdownStyles() {
         while (lead < line.size() && (line[lead] == L' ' || line[lead] == L'\t')) ++lead;
         if (lead < line.size()) {
             std::wstring tr = line.substr(lead);
-            bool fence = tr.compare(0, 3, L"```") == 0 || tr.compare(0, 3, L"~~~") == 0;
+            bool fence = isFenceLineAt(text, pos, end);
             if (inFence || fence) {
                 setRange(a, b, CFM_FACE | CFM_COLOR, 0, editorFace.c_str(), 0, CL_MUTED);
                 if (fence) inFence = !inFence;
@@ -1374,6 +1457,12 @@ void JopApp::applyMarkdownStyles() {
     int nowFirst = (int)SendMessageW(editor, EM_GETFIRSTVISIBLELINE, 0, 0);
     if (nowFirst != firstVis) SendMessageW(editor, EM_LINESCROLL, 0, firstVis - nowFirst);
     SendMessageW(editor, WM_SETREDRAW, TRUE, 0);
+    if (undoDoc) {
+        undoDoc->Undo(tomResume, nullptr);
+        undoDoc->Release();
+    }
+    styledText = text;
+    styledTextValid = true;
     InvalidateRect(editor, nullptr, FALSE);
     applyingStyles = false;
 }
