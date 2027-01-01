@@ -1334,6 +1334,14 @@ void JopApp::applyMarkdownStyles(bool full) {
 
     const int baseTwips = editorFontSize * 20;
     static const double headingScale[6] = { 1.7, 1.45, 1.25, 1.12, 1.05, 1.0 };
+    // Format a whole code fence as one range instead of one range per line.
+    size_t codeStart = std::wstring::npos, codeEnd = 0;
+    auto flushCode = [&]() {
+        if (codeStart != std::wstring::npos && codeEnd > codeStart)
+            setRange((long)codeStart, (long)codeEnd, CFM_FACE | CFM_COLOR, 0, editorFace.c_str(), 0, CL_MUTED);
+        codeStart = std::wstring::npos;
+        codeEnd = 0;
+    };
     size_t pos = rangeStart;
     while (pos < rangeEnd) {
         size_t end = pos;
@@ -1351,9 +1359,11 @@ void JopApp::applyMarkdownStyles(bool full) {
             std::wstring tr = line.substr(lead);
             bool fence = isFenceLineAt(text, pos, end);
             if (inFence || fence) {
-                setRange(a, b, CFM_FACE | CFM_COLOR, 0, editorFace.c_str(), 0, CL_MUTED);
+                if (codeStart == std::wstring::npos) codeStart = pos;
+                codeEnd = end;
                 if (fence) inFence = !inFence;
             } else {
+                flushCode();
                 size_t scanStart = lead;
                 int headingLevel = 0;
                 if (tr[0] == L'#') {
@@ -1446,9 +1456,12 @@ void JopApp::applyMarkdownStyles(bool full) {
                     }
                 }
             }
+        } else if (codeStart != std::wstring::npos) {
+            codeEnd = end;
         }
         pos = next;
     }
+    flushCode();
 
     CHARRANGE restore = { savedSel.cpMin, savedSel.cpMax };
     if (restore.cpMin < 0) restore.cpMin = 0;

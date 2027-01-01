@@ -110,6 +110,15 @@ python3 tests/test_crypto_interop.py
 
 # Full-text search, paging, backups and large attachments
 python3 tests/test_backup_search.py
+
+# Styled editor: undo/redo, restyling, formatting undo, large notes
+python3 tests/test_styled_editor.py
+
+# Styled editor long-note benchmark
+python3 tests/bench_styled_editor.py
+
+# Release setup check under Wine (install, file hashes, uninstall)
+bash scripts/check_release.sh
 ```
 
 Markdown and rich-text tests:
@@ -216,7 +225,7 @@ Use **File > Profile** to create or switch profiles.
 
 ## Notes and limitations
 
-- The app targets Windows XP and later. It was built and tested with MinGW-w64 under Wine, not on real Windows XP hardware.
+- The app targets Windows XP and later. The automatic tests run under Wine on Linux. Manual checks passed in VirtualBox on Windows XP Professional SP3, ReactOS 0.4.17, and LiberNT (64-bit debug build). These checks covered Styled undo/redo, paste, cut, delete, toolbar formatting, long notes, upgrade from 0.3.0 to 0.3.1 Beta, uninstall, and reinstall. The app was not tested on physical Windows XP hardware.
 - The styling in Styled view is visual only. It does not convert the note to formatted text. Notes are always saved as plain Markdown.
 - The help file is compiled with `chmcmd` (from Free Pascal). The Windows help window opens under Wine, but Wine does not show its HTML pages in this test setup; it was not tested on real Windows.
 - Cloud sync targets were tested against local fake servers, not live provider accounts.

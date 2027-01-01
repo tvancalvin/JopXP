@@ -102,11 +102,110 @@ static void getFocusInfo(DWORD pid, HWND* focus, HWND* top) {
 static void focusWindow(HWND main, HWND target) {
     DWORD appTid = GetWindowThreadProcessId(main, nullptr);
     DWORD myTid = GetCurrentThreadId();
+    ShowWindow(main, SW_RESTORE);
     SetForegroundWindow(main);
     AttachThreadInput(myTid, appTid, TRUE);
     SetFocus(target);
     AttachThreadInput(myTid, appTid, FALSE);
     (void)appTid;
+}
+
+static HWND findEditor(HWND main) {
+    return main ? GetDlgItem(main, 201) : nullptr;
+}
+
+static std::wstring fromUtf8(const std::string& s) {
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+    if (n <= 0) return L"";
+    std::wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
+    return w;
+}
+
+static bool readFileUtf8(const wchar_t* path, std::wstring& out) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path, L"rb") != 0 || !f) return false;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0) { fclose(f); return false; }
+    std::string bytes((size_t)n, '\0');
+    if (n > 0 && fread(&bytes[0], 1, (size_t)n, f) != (size_t)n) { fclose(f); return false; }
+    fclose(f);
+    out = fromUtf8(bytes);
+    return true;
+}
+
+static bool writeFileUtf8(const wchar_t* path, const std::wstring& w) {
+    std::string s = narrow(w);
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path, L"wb") != 0 || !f) return false;
+    bool ok = fwrite(s.data(), 1, s.size(), f) == s.size();
+    fclose(f);
+    return ok;
+}
+
+static std::wstring editorDocText(HWND h) {
+    int total = (int)SendMessageW(h, WM_GETTEXTLENGTH, 0, 0);
+    if (total <= 0) return L"";
+    std::wstring s((size_t)total + 1, L'\0');
+    int got = (int)SendMessageW(h, WM_GETTEXT, (WPARAM)(total + 1), (LPARAM)&s[0]);
+    s.resize((size_t)std::max(got, 0));
+    return s;
+}
+
+static void focusEditor(HWND main) {
+    HWND ed = findEditor(main);
+    if (!ed) return;
+    focusWindow(main, ed);
+}
+
+static void sendUnicodeText(const std::wstring& text) {
+    for (wchar_t c : text) {
+        if (c == L'\n') {
+            INPUT in[2] = {};
+            in[0].type = INPUT_KEYBOARD; in[0].ki.wVk = VK_RETURN;
+            in[1].type = INPUT_KEYBOARD; in[1].ki.wVk = VK_RETURN; in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+            SendInput(2, in, sizeof(INPUT));
+        } else {
+            INPUT in[2] = {};
+            in[0].type = INPUT_KEYBOARD; in[0].ki.wScan = (WORD)c; in[0].ki.dwFlags = KEYEVENTF_UNICODE;
+            in[1].type = INPUT_KEYBOARD; in[1].ki.wScan = (WORD)c; in[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+            SendInput(2, in, sizeof(INPUT));
+        }
+        Sleep(8);
+    }
+}
+
+static bool clipboardUnicodeText(HWND owner, std::wstring& out) {
+    if (!OpenClipboard(owner)) return false;
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    if (!h) { CloseClipboard(); return false; }
+    SIZE_T bytes = GlobalSize(h);
+    const wchar_t* p = (const wchar_t*)GlobalLock(h);
+    if (!p) { CloseClipboard(); return false; }
+    size_t chars = bytes / sizeof(wchar_t);
+    while (chars > 0 && p[chars - 1] == 0) --chars;
+    out.assign(p, chars);
+    GlobalUnlock(h);
+    CloseClipboard();
+    return true;
+}
+
+static bool setClipboardText(HWND owner, const std::wstring& text) {
+    if (!OpenClipboard(owner)) return false;
+    EmptyClipboard();
+    SIZE_T bytes = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!mem) { CloseClipboard(); return false; }
+    void* p = GlobalLock(mem);
+    if (!p) { GlobalFree(mem); CloseClipboard(); return false; }
+    memcpy(p, text.c_str(), bytes);
+    GlobalUnlock(mem);
+    if (!SetClipboardData(CF_UNICODETEXT, mem)) { GlobalFree(mem); CloseClipboard(); return false; }
+    CloseClipboard();
+    return true;
 }
 
 static void sendClick(HWND main, int x, int y, bool right, bool dbl) {
@@ -244,6 +343,265 @@ int wmain(int argc, wchar_t** argv) {
         int id = _wtoi(argv[2]);
         PostMessageW(main, WM_COMMAND, (WPARAM)MAKELONG(id, 0), 0);
         printf("posted WM_COMMAND %d\n", id);
+        return 0;
+    }
+    if (cmd == L"cmdsync") {
+        int id = argc > 2 ? _wtoi(argv[2]) : 0;
+        SendMessageW(main, WM_COMMAND, (WPARAM)MAKELONG(id, 0), 0);
+        printf("sent WM_COMMAND %d\n", id);
+        return 0;
+    }
+    if (cmd == L"ping") {
+        UINT timeout = argc > 2 ? (UINT)_wtoi(argv[2]) : 1000;
+        DWORD_PTR res = 0;
+        SetLastError(0);
+        LRESULT r = SendMessageTimeoutW(main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, timeout, &res);
+        printf("ping ok=%d err=%lu\n", r != 0 ? 1 : 0, (unsigned long)GetLastError());
+        return 0;
+    }
+    if (cmd == L"editor") {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        printf("%p\n", (void*)ed);
+        return 0;
+    }
+    if (cmd == L"focuseditor") {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        focusEditor(main);
+        printf("focused editor %p\n", (void*)ed);
+        return 0;
+    }
+    if (cmd == L"editortext") {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        std::wstring text;
+        int total = (int)SendMessageW(ed, WM_GETTEXTLENGTH, 0, 0);
+        if (total > 30000) {
+            // WM_GETTEXT on a large cross-process RichEdit can stall under Wine.
+            SendMessageW(ed, EM_SETSEL, 0, -1);
+            SendMessageW(ed, WM_COPY, 0, 0);
+            if (!clipboardUnicodeText(main, text)) { printf("text copy failed\n"); return 1; }
+            SendMessageW(ed, EM_SETSEL, 0, 0);
+        } else {
+            text = editorDocText(ed);
+        }
+        if (argc > 2) {
+            if (!writeFileUtf8(argv[2], text)) { printf("write failed\n"); return 1; }
+            printf("wrote %zu chars\n", text.size());
+        } else {
+            std::string s = narrow(text);
+            fwrite(s.data(), 1, s.size(), stdout);
+            printf("\n");
+        }
+        return 0;
+    }
+    if (cmd == L"seteditorfile" && argc >= 3) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        std::wstring text;
+        if (!readFileUtf8(argv[2], text)) { printf("read failed\n"); return 1; }
+        SendMessageW(ed, WM_SETTEXT, 0, (LPARAM)text.c_str());
+        SendMessageW(main, WM_COMMAND, MAKEWPARAM(201, EN_CHANGE), (LPARAM)ed);
+        printf("set editor %zu chars\n", text.size());
+        return 0;
+    }
+    if (cmd == L"seteditor" && argc >= 3) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        SendMessageW(ed, WM_SETTEXT, 0, (LPARAM)argv[2]);
+        SendMessageW(main, WM_COMMAND, MAKEWPARAM(201, EN_CHANGE), (LPARAM)ed);
+        printf("set editor %zu chars\n", wcslen(argv[2]));
+        return 0;
+    }
+    if (cmd == L"sel" && argc >= 4) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        int a = _wtoi(argv[2]), b = _wtoi(argv[3]);
+        SendMessageW(ed, EM_SETSEL, (WPARAM)a, (LPARAM)b);
+        printf("sel %d..%d\n", a, b);
+        return 0;
+    }
+    if (cmd == L"selall") {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        SendMessageW(ed, EM_SETSEL, 0, -1);
+        printf("selected all\n");
+        return 0;
+    }
+    if (cmd == L"replace" && argc >= 3) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        if (!setClipboardText(main, argv[2])) { printf("clipboard failed\n"); return 1; }
+        SendMessageW(ed, WM_PASTE, 0, 0);
+        printf("pasted %zu chars\n", wcslen(argv[2]));
+        return 0;
+    }
+    if (cmd == L"typefocus" && argc >= 3) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        focusEditor(main);
+        Sleep(60);
+        std::wstring text = argv[2];
+        sendUnicodeText(text);
+        printf("typed %zu chars with SendInput\n", text.size());
+        return 0;
+    }
+    if (cmd == L"setclip" && argc >= 3) {
+        if (!setClipboardText(main, argv[2])) { printf("clipboard failed\n"); return 1; }
+        printf("clipboard set\n");
+        return 0;
+    }
+    if (cmd == L"rtfclip" && argc >= 3) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        SendMessageW(ed, EM_SETSEL, 0, -1);
+        SendMessageW(ed, WM_COPY, 0, 0);
+        if (!OpenClipboard(main)) { printf("clipboard open failed\n"); return 1; }
+        UINT fmt = RegisterClipboardFormatW(L"Rich Text Format");
+        HANDLE h = fmt ? GetClipboardData(fmt) : nullptr;
+        if (!h) { CloseClipboard(); printf("no RTF clipboard data\n"); return 1; }
+        SIZE_T n = GlobalSize(h);
+        void* p = GlobalLock(h);
+        bool ok = p != nullptr;
+        FILE* f = nullptr;
+        if (ok && _wfopen_s(&f, argv[2], L"wb") == 0 && f) {
+            ok = fwrite(p, 1, n, f) == n;
+            fclose(f);
+        } else ok = false;
+        if (p) GlobalUnlock(h);
+        CloseClipboard();
+        SendMessageW(ed, EM_SETSEL, 0, 0);
+        if (!ok) { printf("write failed\n"); return 1; }
+        printf("rtf bytes=%zu\n", (size_t)n);
+        return 0;
+    }
+    if (cmd == L"rtfrange" && argc >= 5) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        int start = _wtoi(argv[2]), len = _wtoi(argv[3]);
+        SendMessageW(ed, EM_SETSEL, (WPARAM)start, (LPARAM)(start + len));
+        SendMessageW(ed, WM_COPY, 0, 0);
+        if (!OpenClipboard(main)) { printf("clipboard open failed\n"); return 1; }
+        UINT fmt = RegisterClipboardFormatW(L"Rich Text Format");
+        HANDLE h = fmt ? GetClipboardData(fmt) : nullptr;
+        if (!h) { CloseClipboard(); printf("no RTF clipboard data\n"); return 1; }
+        SIZE_T n = GlobalSize(h);
+        void* p = GlobalLock(h);
+        bool ok = p != nullptr;
+        FILE* f = nullptr;
+        if (ok && _wfopen_s(&f, argv[4], L"wb") == 0 && f) {
+            ok = fwrite(p, 1, n, f) == n;
+            fclose(f);
+        } else ok = false;
+        if (p) GlobalUnlock(h);
+        CloseClipboard();
+        SendMessageW(ed, EM_SETSEL, 0, 0);
+        if (!ok) { printf("write failed\n"); return 1; }
+        printf("rtf bytes=%zu\n", (size_t)n);
+        return 0;
+    }
+    if (cmd == L"fmtat" && argc >= 3) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        int pos = _wtoi(argv[2]);
+        CHARRANGE old = {};
+        SendMessageW(ed, EM_EXGETSEL, 0, (LPARAM)&old);
+        CHARRANGE cr = { pos, pos + 1 };
+        SendMessageW(ed, EM_EXSETSEL, 0, (LPARAM)&cr);
+        CHARFORMAT2W cf = {};
+        cf.cbSize = sizeof(cf);
+        cf.dwMask = CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT | CFM_SIZE | CFM_COLOR | CFM_FACE;
+        SendMessageW(ed, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+        SendMessageW(ed, EM_EXSETSEL, 0, (LPARAM)&old);
+        printf("pos=%d bold=%d italic=%d strike=%d size=%ld color=%lu face=%ls mask=0x%lx effects=0x%lx\n",
+               pos, (cf.dwEffects & CFE_BOLD) ? 1 : 0, (cf.dwEffects & CFE_ITALIC) ? 1 : 0,
+               (cf.dwEffects & CFE_STRIKEOUT) ? 1 : 0, (long)cf.yHeight, (unsigned long)cf.crTextColor,
+               cf.szFaceName, (unsigned long)cf.dwMask, (unsigned long)cf.dwEffects);
+        return 0;
+    }
+    if (cmd == L"clearundo") {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        SendMessageW(ed, EM_EMPTYUNDOBUFFER, 0, 0);
+        SendMessageW(ed, EM_SETMODIFY, FALSE, 0);
+        printf("undo cleared\n");
+        return 0;
+    }
+    if (cmd == L"styletime") {
+        LARGE_INTEGER f = {}, a = {}, b = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_TIMER, 5, 0);
+        QueryPerformanceCounter(&b);
+        double ms = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        printf("style_ms=%.3f\n", ms);
+        return 0;
+    }
+    if (cmd == L"typestyle" && argc >= 3) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        focusEditor(main);
+        Sleep(40);
+        std::wstring text = argv[2];
+        sendUnicodeText(text);
+        LARGE_INTEGER f = {}, a = {}, b = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_TIMER, 5, 0);
+        QueryPerformanceCounter(&b);
+        double ms = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        printf("typed %zu chars style_ms=%.3f\n", text.size(), ms);
+        return 0;
+    }
+    if (cmd == L"typestyleat" && argc >= 5) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        int a0 = _wtoi(argv[2]), b0 = _wtoi(argv[3]);
+        SendMessageW(ed, EM_SETSEL, (WPARAM)a0, (LPARAM)b0);
+        focusEditor(main);
+        Sleep(40);
+        std::wstring text = argv[4];
+        sendUnicodeText(text);
+        LARGE_INTEGER f = {}, a = {}, b = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_TIMER, 5, 0);
+        QueryPerformanceCounter(&b);
+        double ms = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        printf("typed %zu chars style_ms=%.3f\n", text.size(), ms);
+        return 0;
+    }
+    if (cmd == L"delselstyle" && argc >= 4) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        int a0 = _wtoi(argv[2]), b0 = _wtoi(argv[3]);
+        SendMessageW(ed, EM_SETSEL, (WPARAM)a0, (LPARAM)b0);
+        focusEditor(main);
+        Sleep(40);
+        INPUT in[2] = {};
+        in[0].type = INPUT_KEYBOARD; in[0].ki.wVk = VK_DELETE;
+        in[1].type = INPUT_KEYBOARD; in[1].ki.wVk = VK_DELETE; in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+        SendInput(2, in, sizeof(INPUT));
+        Sleep(10);
+        LARGE_INTEGER f = {}, a = {}, b = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_TIMER, 5, 0);
+        QueryPerformanceCounter(&b);
+        double ms = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        printf("deleted %d..%d style_ms=%.3f\n", a0, b0, ms);
+        return 0;
+    }
+    if (cmd == L"fullstyle") {
+        SendMessageW(main, WM_COMMAND, (WPARAM)MAKELONG(1021, 0), 0);
+        LARGE_INTEGER f = {}, a = {}, b = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_COMMAND, (WPARAM)MAKELONG(1023, 0), 0);
+        QueryPerformanceCounter(&b);
+        double ms = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        printf("full_style_ms=%.3f\n", ms);
         return 0;
     }
     if (cmd == L"click" || cmd == L"rclick" || cmd == L"dblclick") {
