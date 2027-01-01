@@ -1,7 +1,8 @@
 // JopXP - main window and application controller
 #pragma once
-#include "db.h"
-#include "sync.h"
+#include <windows.h>
+#include "core/db.h"
+#include "core/sync.h"
 #include <atomic>
 #include <memory>
 #include <thread>

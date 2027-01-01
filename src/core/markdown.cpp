@@ -2,17 +2,19 @@
 // HTML: md4c's HTML renderer. RTF: a native md4c callback renderer aimed at
 // RichEdit 4.1 (Msftedit.dll) and Windows XP-compatible RTF.
 #include "markdown.h"
+#include "util.h"
 
-#include "../third_party/md4c/md4c.h"
-#include "../third_party/md4c/md4c-html.h"
+#include "../../third_party/md4c/md4c.h"
+#include "../../third_party/md4c/md4c-html.h"
 extern "C" {
-#include "../third_party/md4c/entity.h"
+#include "../../third_party/md4c/entity.h"
 }
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwctype>
 #include <string>
 #include <vector>
 
@@ -382,10 +384,7 @@ std::wstring preprocessMath(const std::wstring& in) {
                         out += L"<span class=\"math\">";
                         for (wchar_t c : inner) {
                             if (c == L'\r') continue;
-                            wchar_t b[16];
-                            _snwprintf(b, 15, L"&#%d;", (int)c);
-                            b[15] = 0;
-                            out += b;
+                            out += util::format(L"&#%d;", (int)c);
                         }
                         out += L"</span>";
                         i = close + 1;
@@ -917,10 +916,7 @@ int codeLangKind(const std::wstring& lang) {
 }
 
 std::wstring intToW(int v) {
-    wchar_t b[24];
-    _snwprintf(b, 23, L"%d", v);
-    b[23] = 0;
-    return std::wstring(b);
+    return util::format(L"%d", v);
 }
 
 std::wstring codeEscape(const std::wstring& s) {
@@ -936,11 +932,8 @@ std::wstring codeEscape(const std::wstring& s) {
         else if (c < 0x20) {}
         else if (c < 0x7F) r += c;
         else {
-            wchar_t b[24];
             short sv = (short)(unsigned short)c;
-            _snwprintf(b, 23, L"\\u%d?", (int)sv);
-            b[23] = 0;
-            r += b;
+            r += util::format(L"\\u%d?", (int)sv);
         }
     }
     return r;
@@ -1158,10 +1151,7 @@ struct RtfRenderer {
     }
 
     static std::wstring num(int n) {
-        wchar_t b[24];
-        _snwprintf(b, 23, L"%d", n);
-        b[23] = 0;
-        return std::wstring(b);
+        return util::format(L"%d", n);
     }
 
     int baseHalf() const { return basePt * 2; }

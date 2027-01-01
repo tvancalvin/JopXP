@@ -1,10 +1,8 @@
 // JopXP - self-contained crypto for Joplin sync end-to-end encryption.
-// Uses only the Windows CryptoAPI for random bytes. All primitives are written
-// here so the program stays a single small XP-compatible executable.
+// Random bytes come from the platform layer through util::randomBytes().
 #include "crypto.h"
 #include "json.h"
 #include "util.h"
-#include <windows.h>
 #include <cstring>
 #include <cstdint>
 #include <vector>
@@ -64,27 +62,7 @@ static std::string padHex(size_t v, int width) {
 }
 
 std::string randomBytes(size_t n) {
-    std::string out(n, '\0');
-    if (!n) return out;
-    static HCRYPTPROV prov = 0;
-    HCRYPTPROV p = (HCRYPTPROV)InterlockedCompareExchangePointer((PVOID*)&prov, nullptr, nullptr);
-    if (!p) {
-        HCRYPTPROV created = 0;
-        if (CryptAcquireContextW(&created, nullptr, nullptr, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT | CRYPT_SILENT)) {
-            PVOID prev = InterlockedCompareExchangePointer((PVOID*)&prov, (PVOID)created, nullptr);
-            if (prev) CryptReleaseContext(created, 0);
-            p = (HCRYPTPROV)InterlockedCompareExchangePointer((PVOID*)&prov, nullptr, nullptr);
-        }
-    }
-    if (p && CryptGenRandom(p, (DWORD)n, (BYTE*)&out[0])) return out;
-    // Fallback (should never happen on Windows): use time and process data.
-    static uint32_t state = 0x12345678;
-    state ^= GetTickCount();
-    for (size_t i = 0; i < n; ++i) {
-        state = state * 1664525u + 1013904223u;
-        out[i] = (char)(state >> 24);
-    }
-    return out;
+    return util::randomBytes(n);
 }
 
 // ------------------------------------------------------------------ SHA-256

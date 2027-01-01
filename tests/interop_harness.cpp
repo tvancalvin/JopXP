@@ -1,6 +1,6 @@
 // Test harness for src/interop.cpp. Runs with Wine.
-#include "../src/db.h"
-#include "../src/sync.h"
+#include "../src/core/db.h"
+#include "../src/core/sync.h"
 #include <cstdio>
 #include <string>
 #include <vector>

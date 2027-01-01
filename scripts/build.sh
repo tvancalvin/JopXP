@@ -33,8 +33,17 @@ compile_c third_party/sqlite/sqlite3.c "$OBJ/sqlite3.o" $SQLITE_FLAGS
 compile_c third_party/md4c/md4c.c "$OBJ/md4c.o" -O2 -Ithird_party/md4c
 compile_c third_party/md4c/md4c-html.c "$OBJ/md4c-html.o" -O2 -Ithird_party/md4c
 compile_c third_party/md4c/entity.c "$OBJ/entity.o" -O2 -Ithird_party/md4c
-for f in util db markdown json crypto sync interop printpdf ui dialogs main; do
-    compile_cxx "src/$f.cpp" "$OBJ/$f.o"
+# Core objects (portable, no Windows UI headers).
+for f in util db markdown json crypto sync interop; do
+    compile_cxx "src/core/$f.cpp" "$OBJ/$f.o"
+done
+# Platform objects (Win32 services used by the core and UI).
+for f in util_win32 http_winhttp printpdf folder_dialog; do
+    compile_cxx "src/platform/win32/$f.cpp" "$OBJ/$f.o"
+done
+# UI objects (Win32 application layer).
+for f in ui dialogs main; do
+    compile_cxx "src/ui/win32/$f.cpp" "$OBJ/$f.o"
 done
 if [ ! -f "$OBJ/app.o" ] || [ resources/app.rc -nt "$OBJ/app.o" ] || [ resources/app.ico -nt "$OBJ/app.o" ] || [ resources/app.manifest -nt "$OBJ/app.o" ]; then
     echo "RC  resources/app.rc"
@@ -46,7 +55,9 @@ echo "LINK dist/JopXP.exe"
     -Wl,--major-subsystem-version,5,--minor-subsystem-version,1 \
     -Wl,--major-os-version,5,--minor-os-version,1 \
     -o dist/JopXP.exe \
-    "$OBJ/main.o" "$OBJ/ui.o" "$OBJ/dialogs.o" "$OBJ/util.o" "$OBJ/db.o" "$OBJ/markdown.o" "$OBJ/json.o" "$OBJ/crypto.o" "$OBJ/sync.o" "$OBJ/interop.o" "$OBJ/printpdf.o" \
+    "$OBJ/main.o" "$OBJ/ui.o" "$OBJ/dialogs.o" \
+    "$OBJ/util.o" "$OBJ/db.o" "$OBJ/markdown.o" "$OBJ/json.o" "$OBJ/crypto.o" "$OBJ/sync.o" "$OBJ/interop.o" \
+    "$OBJ/util_win32.o" "$OBJ/http_winhttp.o" "$OBJ/printpdf.o" "$OBJ/folder_dialog.o" \
     "$OBJ/sqlite3.o" "$OBJ/md4c.o" "$OBJ/md4c-html.o" "$OBJ/entity.o" "$OBJ/app.o" \
     -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lole32 -luuid -lgdiplus -lwinhttp -ladvapi32 -lcrypt32 -lgdi32 -luser32 -lwinmm -lkernel32
 file dist/JopXP.exe

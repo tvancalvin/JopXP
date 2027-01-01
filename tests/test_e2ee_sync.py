@@ -32,8 +32,9 @@ def run(cmd, timeout=300):
 
 def build():
     flags = ['-O2', '-std=gnu++17', '-DUNICODE', '-D_UNICODE', '-DWINVER=0x0501', '-D_WIN32_WINNT=0x0501', '-Isrc']
-    for src, obj in [('src/util.cpp', 'util_t.o'), ('src/db.cpp', 'db_t.o'), ('src/json.cpp', 'json_t.o'),
-                     ('src/crypto.cpp', 'crypto_t.o'), ('src/sync.cpp', 'sync_t.o')]:
+    for src, obj in [('src/core/util.cpp', 'util_t.o'), ('src/core/db.cpp', 'db_t.o'), ('src/core/json.cpp', 'json_t.o'),
+                     ('src/core/crypto.cpp', 'crypto_t.o'), ('src/core/sync.cpp', 'sync_t.o'),
+                     ('src/platform/win32/util_win32.cpp', 'util_win32_t.o'), ('src/platform/win32/http_winhttp.cpp', 'http_winhttp_t.o')]:
         rc, log = run(['i686-w64-mingw32-g++', '-c', src, '-o', os.path.join(OBJ, obj)] + flags, timeout=240)
         if rc:
             print(log)
@@ -47,6 +48,7 @@ def build():
     rc, log = run(['i686-w64-mingw32-g++', 'tests/test_sync_harness.cpp',
                    os.path.join(OBJ, 'util_t.o'), os.path.join(OBJ, 'db_t.o'), os.path.join(OBJ, 'json_t.o'),
                    os.path.join(OBJ, 'crypto_t.o'), os.path.join(OBJ, 'sync_t.o'), os.path.join(OBJ, 'sqlite3.o'),
+                   os.path.join(OBJ, 'util_win32_t.o'), os.path.join(OBJ, 'http_winhttp_t.o'),
                    '-o', EXE, '-lwinhttp', '-ladvapi32', '-lcrypt32', '-lshell32', '-lole32',
                    '-static', '-static-libgcc', '-static-libstdc++'] + flags, timeout=240)
     if rc:

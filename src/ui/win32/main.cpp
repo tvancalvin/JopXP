@@ -1,6 +1,6 @@
 // JopXP - WinMain, main window procedure and message loop
 #include "ui.h"
-#include "markdown.h"
+#include "core/markdown.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>

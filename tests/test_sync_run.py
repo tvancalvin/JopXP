@@ -24,7 +24,7 @@ def build():
     env = dict(ENV, CXX='i686-w64-mingw32-g++', CC='i686-w64-mingw32-gcc')
     # Core objects are tiny; rebuild util/db to be safe.
     flags = ['-Isrc', '-DUNICODE', '-D_UNICODE', '-DWINVER=0x0501', '-D_WIN32_WINNT=0x0501']
-    for src, out in [('src/util.cpp', 'util.o'), ('src/db.cpp', 'db.o'), ('src/json.cpp', 'json_obj.o'), ('src/crypto.cpp', 'crypto_obj.o'), ('src/sync.cpp', 'sync_obj.o')]:
+    for src, out in [('src/core/util.cpp', 'util.o'), ('src/core/db.cpp', 'db.o'), ('src/core/json.cpp', 'json_obj.o'), ('src/core/crypto.cpp', 'crypto_obj.o'), ('src/core/sync.cpp', 'sync_obj.o'), ('src/platform/win32/util_win32.cpp', 'util_win32.o'), ('src/platform/win32/http_winhttp.cpp', 'http_winhttp.o')]:
         rc, log = run(['i686-w64-mingw32-g++', '-O2', '-std=gnu++17', '-c', src, '-o', os.path.join(OBJ, out)] + flags, cwd=ROOT_DIR)
         if rc:
             print(log)
@@ -37,6 +37,7 @@ def build():
             raise SystemExit('compile failed: sqlite3')
     cmd = ['i686-w64-mingw32-g++', '-O2', '-std=gnu++17', 'tests/test_sync_harness.cpp',
            os.path.join(OBJ, 'util.o'), os.path.join(OBJ, 'db.o'), os.path.join(OBJ, 'json_obj.o'), os.path.join(OBJ, 'crypto_obj.o'), os.path.join(OBJ, 'sync_obj.o'), os.path.join(OBJ, 'sqlite3.o'),
+           os.path.join(OBJ, 'util_win32.o'), os.path.join(OBJ, 'http_winhttp.o'),
            '-o', EXE, '-lwinhttp', '-ladvapi32', '-lcrypt32', '-lshell32', '-lole32', '-static', '-static-libgcc', '-static-libstdc++'] + flags
     rc, log = run(cmd, cwd=ROOT_DIR)
     if rc:

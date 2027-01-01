@@ -31,13 +31,13 @@ def run(cmd, timeout=120):
 
 def build():
     flags = ['-O2', '-std=gnu++17', '-DUNICODE', '-D_UNICODE', '-DWINVER=0x0501', '-D_WIN32_WINNT=0x0501', '-Isrc']
-    for src, obj in [('src/crypto.cpp', 'crypto.o'), ('src/json.cpp', 'json.o'), ('src/util.cpp', 'util.o')]:
+    for src, obj in [('src/core/crypto.cpp', 'crypto.o'), ('src/core/json.cpp', 'json.o'), ('src/core/util.cpp', 'util.o'), ('src/platform/win32/util_win32.cpp', 'util_win32.o')]:
         rc, log = run(['i686-w64-mingw32-g++', '-c', src, '-o', os.path.join(OBJ, obj)] + flags, timeout=180)
         if rc:
             print(log)
             raise SystemExit('compile failed: ' + src)
     rc, log = run(['i686-w64-mingw32-g++', 'tests/test_crypto_win.cpp',
-                   os.path.join(OBJ, 'crypto.o'), os.path.join(OBJ, 'json.o'), os.path.join(OBJ, 'util.o'),
+                   os.path.join(OBJ, 'crypto.o'), os.path.join(OBJ, 'json.o'), os.path.join(OBJ, 'util.o'), os.path.join(OBJ, 'util_win32.o'),
                    '-o', EXE, '-ladvapi32', '-lcrypt32', '-lole32', '-lshell32',
                    '-static', '-static-libgcc', '-static-libstdc++'] + flags, timeout=180)
     if rc:

@@ -176,10 +176,7 @@ std::wstring uniqueFileName(std::set<std::wstring>& usedLower, const std::wstrin
 }
 
 std::wstring fullPathOf(const std::wstring& path) {
-    wchar_t buf[4096];
-    DWORD n = GetFullPathNameW(path.c_str(), 4096, buf, nullptr);
-    if (n == 0 || n >= 4096) return path;
-    return std::wstring(buf, n);
+    return util::absolutePath(path);
 }
 
 std::wstring resourceExportName(const Resource& r) {
@@ -378,7 +375,7 @@ bool parseJoplinItem(const std::wstring& content, RawItem& out, std::wstring& er
     }
     auto t = out.props.find(L"type_");
     if (t == out.props.end()) { err = L"Missing type_ property."; return false; }
-    out.type = _wtoi(t->second.c_str());
+    out.type = util::parseInt(t->second);
     if (out.type == 0) { err = L"Invalid item type."; return false; }
     if (sep > 0) {
         std::vector<std::wstring> bodyLines(lines.begin(), lines.begin() + sep);
@@ -410,7 +407,7 @@ int64_t propTime(const RawItem& it, const std::wstring& key, int64_t def = 0) {
 int propInt(const RawItem& it, const std::wstring& key, int def = 0) {
     std::wstring v = propVal(it, key);
     if (v.empty()) return def;
-    return _wtoi(v.c_str());
+    return util::parseInt(v);
 }
 
 std::wstring itemIdOf(const RawItem& it, const std::wstring& fileName) {
@@ -690,10 +687,10 @@ ImportResult importRawEntries(Store& store, const std::vector<RawFile>& files) {
         n.userUpdated = propTime(it, L"user_updated_time", n.updated);
         n.isConflict = propInt(it, L"is_conflict") != 0;
         n.isTodo = propInt(it, L"is_todo") != 0;
-        n.todoDue = _wtoi64(propVal(it, L"todo_due", L"0").c_str());
-        n.todoCompleted = _wtoi64(propVal(it, L"todo_completed", L"0").c_str());
+        n.todoDue = util::parseInt64(propVal(it, L"todo_due", L"0"));
+        n.todoCompleted = util::parseInt64(propVal(it, L"todo_completed", L"0"));
         n.markupLanguage = propInt(it, L"markup_language", 1);
-        n.deletedTime = _wtoi64(propVal(it, L"deleted_time", L"0").c_str());
+        n.deletedTime = util::parseInt64(propVal(it, L"deleted_time", L"0"));
         n.favorite = propInt(it, L"favorite") != 0;
         n.source = propVal(it, L"source", L"jopxp");
         n.sourceApplication = propVal(it, L"source_application", L"net.jopxp");
@@ -1333,26 +1330,7 @@ std::wstring extractHtmlTitle(const std::wstring& html) {
 }
 
 std::wstring decodeTextBytes(const std::string& bytes) {
-    if (bytes.empty()) return L"";
-    if (bytes.size() >= 3 && (unsigned char)bytes[0] == 0xEF && (unsigned char)bytes[1] == 0xBB && (unsigned char)bytes[2] == 0xBF)
-        return util::widen(bytes.substr(3));
-    if (bytes.size() >= 2 && (unsigned char)bytes[0] == 0xFF && (unsigned char)bytes[1] == 0xFE) {
-        std::wstring out((bytes.size() - 2) / 2, L'\0');
-        memcpy(&out[0], bytes.data() + 2, out.size() * 2);
-        return out;
-    }
-    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), (int)bytes.size(), nullptr, 0);
-    UINT cp = CP_UTF8;
-    DWORD flags = MB_ERR_INVALID_CHARS;
-    if (n <= 0) {
-        cp = 1252;
-        flags = 0;
-        n = MultiByteToWideChar(cp, flags, bytes.data(), (int)bytes.size(), nullptr, 0);
-    }
-    if (n <= 0) return L"";
-    std::wstring out((size_t)n, L'\0');
-    MultiByteToWideChar(cp, flags, bytes.data(), (int)bytes.size(), &out[0], n);
-    return out;
+    return util::decodeTextBytes(bytes);
 }
 
 size_t findTagCI(const std::wstring& low, const std::wstring& tagLower, size_t from, size_t* contentStart) {

@@ -1,6 +1,6 @@
 // JopXP - modal dialogs: text prompt, settings, note history
 #include "ui.h"
-#include "markdown.h"
+#include "core/markdown.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>

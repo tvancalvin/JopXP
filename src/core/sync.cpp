@@ -18,7 +18,7 @@
 #include "sync.h"
 #include "crypto.h"
 #include "json.h"
-#include <winhttp.h>
+#include "net.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cwctype>
@@ -32,7 +32,7 @@ namespace {
 
 std::wstring i64w(int64_t v) { return std::to_wstring(v); }
 
-std::wstring statusText(DWORD status) {
+std::wstring statusText(int status) {
     switch (status) {
         case 400: return L"HTTP 400 (bad request)";
         case 401: return L"HTTP 401 (authentication failed; check user name and password)";
@@ -50,16 +50,10 @@ std::wstring statusText(DWORD status) {
     }
 }
 
-std::wstring winErr(DWORD code) {
-    wchar_t* buf = nullptr;
-    DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                             nullptr, code, 0, (LPWSTR)&buf, 0, nullptr);
-    std::wstring msg;
-    if (n && buf) { msg.assign(buf, n); while (!msg.empty() && (msg.back() == L'\r' || msg.back() == L'\n' || msg.back() == L' ')) msg.pop_back(); }
-    if (buf) LocalFree(buf);
-    if (msg.empty()) msg = L"network error";
-    return util::format(L"%s (Windows error %lu)", msg.c_str(), (unsigned long)code);
-}
+struct NetFailure {
+    HttpResponse::ErrorKind kind = HttpResponse::NoError;
+    std::wstring message;
+};
 
 bool isHex32(const std::wstring& s) {
     if (s.size() != 32) return false;
@@ -293,7 +287,7 @@ bool parseItem(const std::wstring& text, ParsedItem& out, std::wstring& err, std
     }
     std::wstring typeStr = prop(props, L"type_");
     if (typeStr.empty()) { err = L"missing type_ property"; return false; }
-    out.type = _wtoi(typeStr.c_str());
+    out.type = util::parseInt(typeStr);
     if (out.type <= 0) { err = L"invalid type_ property"; return false; }
     if (propsOut) *propsOut = props;
 
@@ -334,10 +328,10 @@ bool parseItem(const std::wstring& text, ParsedItem& out, std::wstring& err, std
             n.created = created; n.updated = updated; n.userCreated = uc; n.userUpdated = uu;
             n.isConflict = propBool(prop(props, L"is_conflict"));
             n.isTodo = propBool(prop(props, L"is_todo"));
-            n.todoDue = _wtoi64(prop(props, L"todo_due", L"0").c_str());
-            n.todoCompleted = _wtoi64(prop(props, L"todo_completed", L"0").c_str());
-            n.markupLanguage = _wtoi(prop(props, L"markup_language", L"1").c_str());
-            n.deletedTime = _wtoi64(prop(props, L"deleted_time", L"0").c_str());
+            n.todoDue = util::parseInt64(prop(props, L"todo_due", L"0"));
+            n.todoCompleted = util::parseInt64(prop(props, L"todo_completed", L"0"));
+            n.markupLanguage = util::parseInt(prop(props, L"markup_language", L"1"));
+            n.deletedTime = util::parseInt64(prop(props, L"deleted_time", L"0"));
             n.favorite = propBool(prop(props, L"favorite"));
             n.source = prop(props, L"source", L"");
             n.sourceApplication = prop(props, L"source_application", L"");
@@ -375,7 +369,7 @@ bool parseItem(const std::wstring& text, ParsedItem& out, std::wstring& err, std
             if (r.fileExtension.find(L'/') != std::wstring::npos || r.fileExtension.find(L'\\') != std::wstring::npos || r.fileExtension.find(L"..") != std::wstring::npos) {
                 err = L"resource has an invalid file extension"; return false;
             }
-            r.size = _wtoi64(prop(props, L"size", L"0").c_str());
+            r.size = util::parseInt64(prop(props, L"size", L"0"));
             r.created = created; r.updated = updated; r.userCreated = uc; r.userUpdated = uu;
             r.blobUpdated = ts(L"blob_updated_time");
             if (!r.blobUpdated) r.blobUpdated = updated;
@@ -454,7 +448,7 @@ private:
 };
 
 struct HttpResp {
-    DWORD status = 0;
+    int status = 0;
     std::string body;
 };
 using DavResponse = HttpResp;
@@ -462,7 +456,7 @@ using DavResponse = HttpResp;
 struct HttpUrl {
     std::wstring host, prefix;
     bool secure = false;
-    INTERNET_PORT port = 80;
+    int port = 80;
 };
 
 bool parseHttpUrl(const std::wstring& rawUrl, const wchar_t* label, HttpUrl& out, std::wstring& err) {
@@ -482,12 +476,12 @@ bool parseHttpUrl(const std::wstring& rawUrl, const wchar_t* label, HttpUrl& out
         size_t close = authority.find(L']');
         if (close == std::wstring::npos) { err = name + L" URL has an invalid host."; return false; }
         out.host = authority.substr(1, close - 1);
-        if (close + 1 < authority.size() && authority[close + 1] == L':') out.port = (INTERNET_PORT)wcstol(authority.c_str() + close + 2, nullptr, 10);
+        if (close + 1 < authority.size() && authority[close + 1] == L':') out.port = (int)wcstol(authority.c_str() + close + 2, nullptr, 10);
     } else {
         size_t colon = authority.rfind(L':');
         if (colon != std::wstring::npos && authority.find(L':') == colon) {
             out.host = authority.substr(0, colon);
-            out.port = (INTERNET_PORT)wcstol(authority.c_str() + colon + 1, nullptr, 10);
+            out.port = (int)wcstol(authority.c_str() + colon + 1, nullptr, 10);
         } else {
             out.host = authority;
         }
@@ -507,64 +501,31 @@ bool parseHttpUrl(const std::wstring& rawUrl, const wchar_t* label, HttpUrl& out
     return true;
 }
 
-bool httpExchange(const std::wstring& method, const std::wstring& path, const std::wstring& host, INTERNET_PORT port,
+bool httpExchange(const std::wstring& method, const std::wstring& path, const std::wstring& host, int port,
                   bool secure, bool allowSelfSigned, const std::wstring& headers, const std::string* body,
-                  const std::wstring* serverUser, const std::wstring* serverPass, HttpResp& out, DWORD& lastErr) {
+                  const std::wstring* serverUser, const std::wstring* serverPass, HttpResp& out, NetFailure& lastErr) {
     out = HttpResp();
-    lastErr = 0;
-    HINTERNET hSession = WinHttpOpen(L"JopXP/0.2.0-beta", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) { lastErr = GetLastError(); return false; }
-    WinHttpSetTimeouts(hSession, 15000, 15000, 20000, 30000);
-    HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), port, 0);
-    if (!hConnect) { lastErr = GetLastError(); WinHttpCloseHandle(hSession); return false; }
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, method.c_str(), path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                            WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
-    if (!hRequest) { lastErr = GetLastError(); WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession); return false; }
-    if (secure && allowSelfSigned) {
-        DWORD flags = SECURITY_FLAG_IGNORE_UNKNOWN_CA | SECURITY_FLAG_IGNORE_CERT_DATE_INVALID |
-                      SECURITY_FLAG_IGNORE_CERT_CN_INVALID | SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;
-        WinHttpSetOption(hRequest, WINHTTP_OPTION_SECURITY_FLAGS, &flags, sizeof(flags));
+    lastErr = NetFailure();
+    HttpRequest req;
+    req.method = method;
+    req.path = path;
+    req.host = host;
+    req.port = port;
+    req.secure = secure;
+    req.allowSelfSigned = allowSelfSigned;
+    req.headers = headers;
+    req.body = body;
+    req.serverUser = serverUser;
+    req.serverPass = serverPass;
+    HttpResponse response;
+    if (!httpRequest(req, response)) {
+        lastErr.kind = response.errorKind;
+        lastErr.message = response.error;
+        return false;
     }
-    if (serverUser && !serverUser->empty()) {
-        WinHttpSetCredentials(hRequest, WINHTTP_AUTH_TARGET_SERVER, WINHTTP_AUTH_SCHEME_BASIC,
-                              serverUser->c_str(), serverPass ? serverPass->c_str() : L"", nullptr);
-    }
-    DWORD bodyLen = body ? (DWORD)body->size() : 0;
-    LPVOID bodyPtr = (body && !body->empty()) ? (LPVOID)body->data() : nullptr;
-    BOOL ok = WinHttpSendRequest(hRequest, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
-                                 headers.empty() ? 0 : (DWORD)-1L, bodyPtr, bodyLen, bodyLen, 0);
-    if (ok) ok = WinHttpReceiveResponse(hRequest, nullptr);
-    DWORD status = 0;
-    if (ok) {
-        DWORD statusSize = sizeof(status);
-        if (!WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX)) {
-            ok = FALSE;
-        }
-    }
-    if (ok) {
-        std::string data;
-        for (;;) {
-            DWORD avail = 0;
-            if (!WinHttpQueryDataAvailable(hRequest, &avail)) { ok = FALSE; break; }
-            if (avail == 0) break;
-            std::string chunk(avail, '\0');
-            DWORD got = 0;
-            if (!WinHttpReadData(hRequest, &chunk[0], avail, &got)) { ok = FALSE; break; }
-            if (got == 0) break;
-            data.append(chunk.data(), got);
-            if (data.size() > 512u * 1024u * 1024u) { ok = FALSE; SetLastError(ERROR_NOT_ENOUGH_MEMORY); break; }
-        }
-        if (ok) {
-            out.status = status;
-            out.body.swap(data);
-        }
-    }
-    if (!ok) lastErr = GetLastError();
-    WinHttpCloseHandle(hRequest);
-    WinHttpCloseHandle(hConnect);
-    WinHttpCloseHandle(hSession);
-    return ok != FALSE;
+    out.status = response.status;
+    out.body.swap(response.body);
+    return true;
 }
 
 class WebDavTarget : public Target {
@@ -666,7 +627,7 @@ private:
                 std::string cred = util::narrow(username_) + ":" + util::narrow(password_);
                 headers += L"Authorization: Basic " + util::widen(util::base64Encode(cred)) + L"\r\n";
             }
-            DWORD lastErr = 0;
+            NetFailure lastErr;
             bool ok = httpExchange(method, path, host_, port_, secure_, allowSelfSigned_, headers, body,
                                    useServerCreds ? &username_ : nullptr, useServerCreds ? &password_ : nullptr, out, lastErr);
             if (ok) {
@@ -674,10 +635,10 @@ private:
                 if (out.status == 401 && !username_.empty() && !useServerCreds) { useServerCreds = true; continue; }
                 return true;
             }
-            if (lastErr == ERROR_WINHTTP_LOGIN_FAILURE) err = L"WebDAV authentication failed. Check user name and password.";
-            else if (lastErr == ERROR_WINHTTP_NAME_NOT_RESOLVED) err = L"Cannot resolve WebDAV host " + host_ + L". Check the URL.";
-            else if (lastErr == ERROR_WINHTTP_CANNOT_CONNECT || lastErr == ERROR_WINHTTP_TIMEOUT) err = L"Cannot connect to WebDAV server " + host_ + L": " + winErr(lastErr);
-            else err = L"WebDAV request failed (" + method + L" " + rel + L"): " + winErr(lastErr);
+            if (lastErr.kind == HttpResponse::Login) err = L"WebDAV authentication failed. Check user name and password.";
+            else if (lastErr.kind == HttpResponse::Resolve) err = L"Cannot resolve WebDAV host " + host_ + L". Check the URL.";
+            else if (lastErr.kind == HttpResponse::Connect || lastErr.kind == HttpResponse::Timeout) err = L"Cannot connect to WebDAV server " + host_ + L": " + lastErr.message;
+            else err = L"WebDAV request failed (" + method + L" " + rel + L"): " + lastErr.message;
             return false;
         }
         err = L"WebDAV authentication failed. Check user name and password.";
@@ -815,7 +776,7 @@ private:
     std::wstring url_, host_, prefix_, decodedPrefix_;
     std::wstring username_, password_;
     bool allowSelfSigned_ = true, secure_ = false, ok_ = false;
-    INTERNET_PORT port_ = 80;
+    int port_ = 80;
     std::wstring error_;
 };
 
@@ -917,7 +878,7 @@ std::wstring apiErrorMessage(const std::string& body) {
     return jsonStringField(util::widen(body), L"error");
 }
 
-std::wstring httpFailure(const std::wstring& prefix, DWORD status, const std::string& body) {
+std::wstring httpFailure(const std::wstring& prefix, int status, const std::string& body) {
     std::wstring msg = apiErrorMessage(body);
     if (msg.empty()) return prefix + L": " + statusText(status);
     return prefix + L": " + msg + L" (" + util::format(L"HTTP %lu", (unsigned long)status) + L")";
@@ -1051,11 +1012,11 @@ private:
     bool rawRequest(const std::wstring& method, const std::wstring& path, const std::wstring& headers,
                     const std::string* body, Resp& out, std::wstring& err) {
         std::wstring fullPath = prefix_.empty() ? (L"/" + path) : (prefix_ + L"/" + path);
-        DWORD lastErr = 0;
+        NetFailure lastErr;
         if (httpExchange(method, fullPath, host_, port_, secure_, allowSelfSigned_, headers, body, nullptr, nullptr, out, lastErr)) return true;
-        if (lastErr == ERROR_WINHTTP_NAME_NOT_RESOLVED) err = L"Cannot resolve Joplin Server host " + host_ + L". Check the URL.";
-        else if (lastErr == ERROR_WINHTTP_CANNOT_CONNECT || lastErr == ERROR_WINHTTP_TIMEOUT) err = L"Cannot connect to Joplin Server " + host_ + L": " + winErr(lastErr);
-        else err = L"Joplin Server request failed (" + method + L" " + path + L"): " + winErr(lastErr);
+        if (lastErr.kind == HttpResponse::Resolve) err = L"Cannot resolve Joplin Server host " + host_ + L". Check the URL.";
+        else if (lastErr.kind == HttpResponse::Connect || lastErr.kind == HttpResponse::Timeout) err = L"Cannot connect to Joplin Server " + host_ + L": " + lastErr.message;
+        else err = L"Joplin Server request failed (" + method + L" " + path + L"): " + lastErr.message;
         return false;
     }
 
@@ -1097,7 +1058,7 @@ private:
 
     std::wstring host_, prefix_, username_, password_;
     bool allowSelfSigned_ = true, secure_ = false, ok_ = false;
-    INTERNET_PORT port_ = 80;
+    int port_ = 80;
     std::wstring error_, sessionId_;
 };
 
@@ -1111,9 +1072,7 @@ std::wstring pctEncode(const std::wstring& s, bool keepSlash = false) {
         if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' || (keepSlash && c == '/')) {
             out += (wchar_t)c;
         } else {
-            wchar_t b[8];
-            _snwprintf(b, 7, L"%%%02X", (unsigned)c);
-            out += b;
+            out += util::format(L"%%%02X", (unsigned)c);
         }
     }
     return out;
@@ -1133,7 +1092,7 @@ std::string jsonStringLit(const std::wstring& s) { return "\"" + util::jsonEscap
 struct SplitUrl {
     std::wstring host, path;
     bool secure = false;
-    INTERNET_PORT port = 80;
+    int port = 80;
 };
 
 bool splitFullUrl(const std::wstring& rawUrl, SplitUrl& out) {
@@ -1154,12 +1113,12 @@ bool splitFullUrl(const std::wstring& rawUrl, SplitUrl& out) {
         size_t close = authority.find(L']');
         if (close == std::wstring::npos) return false;
         out.host = authority.substr(1, close - 1);
-        if (close + 1 < authority.size() && authority[close + 1] == L':') out.port = (INTERNET_PORT)wcstol(authority.c_str() + close + 2, nullptr, 10);
+        if (close + 1 < authority.size() && authority[close + 1] == L':') out.port = (int)wcstol(authority.c_str() + close + 2, nullptr, 10);
     } else {
         size_t colon = authority.rfind(L':');
         if (colon != std::wstring::npos && authority.find(L':') == colon) {
             out.host = authority.substr(0, colon);
-            out.port = (INTERNET_PORT)wcstol(authority.c_str() + colon + 1, nullptr, 10);
+            out.port = (int)wcstol(authority.c_str() + colon + 1, nullptr, 10);
         } else {
             out.host = authority;
         }
@@ -1169,18 +1128,18 @@ bool splitFullUrl(const std::wstring& rawUrl, SplitUrl& out) {
     return true;
 }
 
-std::wstring transportError(const std::wstring& what, DWORD lastErr) {
-    if (lastErr == ERROR_WINHTTP_NAME_NOT_RESOLVED) return L"Cannot resolve " + what + L". Check the URL or network connection.";
-    if (lastErr == ERROR_WINHTTP_CANNOT_CONNECT || lastErr == ERROR_WINHTTP_TIMEOUT) return L"Cannot connect to " + what + L": " + winErr(lastErr);
-    if (lastErr == ERROR_WINHTTP_SECURE_FAILURE) return L"HTTPS certificate check failed for " + what + L". On Windows XP enable 'Allow self-signed HTTPS certificates' only for your own server.";
-    return what + L" request failed: " + winErr(lastErr);
+std::wstring transportError(const std::wstring& what, const NetFailure& lastErr) {
+    if (lastErr.kind == HttpResponse::Resolve) return L"Cannot resolve " + what + L". Check the URL or network connection.";
+    if (lastErr.kind == HttpResponse::Connect || lastErr.kind == HttpResponse::Timeout) return L"Cannot connect to " + what + L": " + lastErr.message;
+    if (lastErr.kind == HttpResponse::Tls) return L"HTTPS certificate check failed for " + what + L". On Windows XP enable 'Allow self-signed HTTPS certificates' only for your own server.";
+    return what + L" request failed: " + lastErr.message;
 }
 
 bool httpRequestUrl(const std::wstring& method, const std::wstring& url, const std::wstring& headers,
                     const std::string* body, bool allowSelfSigned, HttpResp& out, std::wstring& err) {
     SplitUrl u;
     if (!splitFullUrl(url, u)) { err = L"Invalid URL: " + url; return false; }
-    DWORD lastErr = 0;
+    NetFailure lastErr;
     if (!httpExchange(method, u.path, u.host, u.port, u.secure, allowSelfSigned, headers, body, nullptr, nullptr, out, lastErr)) {
         err = transportError(u.host, lastErr);
         return false;
@@ -1339,9 +1298,9 @@ private:
             queryStr += pctEncode(kv.first) + L"=" + pctEncode(kv.second);
         }
 
-        SYSTEMTIME st;
-        GetSystemTime(&st);
-        std::wstring amzDate = util::format(L"%04d%02d%02dT%02d%02d%02dZ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        std::wstring iso = util::isoTime(util::nowMs());
+        std::wstring amzDate = iso.substr(0, 4) + iso.substr(5, 2) + iso.substr(8, 2) + L"T" +
+            iso.substr(11, 2) + iso.substr(14, 2) + iso.substr(17, 2) + L"Z";
         std::wstring dateStamp = amzDate.substr(0, 8);
         std::string payloadHash = sha256Hex(body ? *body : std::string());
         std::wstring hdrHost = hostName;
@@ -1366,7 +1325,7 @@ private:
             L", SignedHeaders=" + util::widen(signedHeaders) + L", Signature=" + util::widen(signature) + L"\r\n" + extraHeaders;
         std::wstring path = uri;
         if (!queryStr.empty()) path += L"?" + queryStr;
-        DWORD lastErr = 0;
+        NetFailure lastErr;
         if (!httpExchange(method, path, hostName, endpoint_.port, endpoint_.secure, allowSelfSigned_, headers, body,
                           nullptr, nullptr, out, lastErr)) {
             err = transportError(hostName, lastErr);
@@ -1487,14 +1446,14 @@ private:
     }
 
     bool refreshAccess(std::wstring& err) {
-        ULONGLONG now = (ULONGLONG)GetTickCount();
+        int64_t now = util::monotonicMs();
         if (!accessToken_.empty() && now < tokenExpiry_) return true;
         if (refreshToken_.empty()) { err = L"Dropbox refresh token is missing."; return false; }
         std::string form = "grant_type=refresh_token&refresh_token=" + util::narrow(pctEncode(refreshToken_)) +
             "&client_id=" + util::narrow(pctEncode(appKey_)) + "&client_secret=" + util::narrow(pctEncode(appSecret_));
         std::wstring path = (oauth_.prefix.empty() ? L"" : oauth_.prefix) + L"/oauth2/token";
         HttpResp r;
-        DWORD lastErr = 0;
+        NetFailure lastErr;
         std::wstring headers = L"Content-Type: application/x-www-form-urlencoded; charset=utf-8\r\n";
         if (!httpExchange(L"POST", path, oauth_.host, oauth_.port, oauth_.secure, allowSelfSigned_, headers, &form, nullptr, nullptr, r, lastErr)) {
             err = transportError(oauth_.host, lastErr);
@@ -1508,7 +1467,7 @@ private:
         accessToken_ = util::widen(j.getString("access_token"));
         if (accessToken_.empty()) { err = L"Dropbox sign-in did not return an access token."; return false; }
         int expiresIn = (int)j.getNumber("expires_in", 14400);
-        tokenExpiry_ = now + (ULONGLONG)std::max(60, expiresIn - 120) * 1000ULL;
+        tokenExpiry_ = now + (int64_t)std::max(60, expiresIn - 120) * 1000LL;
         return true;
     }
 
@@ -1522,7 +1481,7 @@ private:
             else headers += L"Content-Type: application/json\r\n";
             headers += extraHeaders;
             std::wstring path = (base.prefix.empty() ? L"" : base.prefix) + endpoint;
-            DWORD lastErr = 0;
+            NetFailure lastErr;
             if (!httpExchange(method, path, base.host, base.port, base.secure, allowSelfSigned_, headers, body, nullptr, nullptr, out, lastErr)) {
                 err = transportError(base.host, lastErr);
                 return false;
@@ -1536,7 +1495,7 @@ private:
 
     std::wstring appKey_, appSecret_, refreshToken_, accessToken_, error_;
     bool allowSelfSigned_ = true, ok_ = false;
-    ULONGLONG tokenExpiry_ = 0;
+    int64_t tokenExpiry_ = 0;
     HttpUrl api_, content_, oauth_;
 };
 
@@ -1669,7 +1628,7 @@ private:
     }
 
     bool refreshAccess(std::wstring& err) {
-        ULONGLONG now = (ULONGLONG)GetTickCount();
+        int64_t now = util::monotonicMs();
         if (!accessToken_.empty() && now < tokenExpiry_) return true;
         std::string form = "grant_type=refresh_token&refresh_token=" + util::narrow(pctEncode(refreshToken_)) +
             "&client_id=" + util::narrow(pctEncode(clientId_)) +
@@ -1677,7 +1636,7 @@ private:
         if (!clientSecret_.empty()) form += "&client_secret=" + util::narrow(pctEncode(clientSecret_));
         std::wstring path = (auth_.prefix.empty() ? L"" : auth_.prefix) + L"/common/oauth2/v2.0/token";
         HttpResp r;
-        DWORD lastErr = 0;
+        NetFailure lastErr;
         if (!httpExchange(L"POST", path, auth_.host, auth_.port, auth_.secure, allowSelfSigned_,
                           L"Content-Type: application/x-www-form-urlencoded\r\n", &form, nullptr, nullptr, r, lastErr)) {
             err = transportError(auth_.host, lastErr);
@@ -1694,7 +1653,7 @@ private:
         accessToken_ = util::widen(j.getString("access_token"));
         if (accessToken_.empty()) { err = L"OneDrive sign-in did not return an access token."; return false; }
         int expiresIn = (int)j.getNumber("expires_in", 3600);
-        tokenExpiry_ = now + (ULONGLONG)std::max(60, expiresIn - 120) * 1000ULL;
+        tokenExpiry_ = now + (int64_t)std::max(60, expiresIn - 120) * 1000LL;
         std::wstring newRefresh = util::widen(j.getString("refresh_token"));
         if (!newRefresh.empty() && newRefresh != refreshToken_) {
             refreshToken_ = newRefresh;
@@ -1709,7 +1668,7 @@ private:
             if (!refreshAccess(err)) return false;
             std::wstring headers = L"Authorization: Bearer " + accessToken_ + L"\r\n" + extraHeaders;
             std::wstring path = prefixForGraph() + apiPath;
-            DWORD lastErr = 0;
+            NetFailure lastErr;
             if (!httpExchange(method, path, graph_.host, graph_.port, graph_.secure, allowSelfSigned_, headers, body, nullptr, nullptr, out, lastErr)) {
                 err = transportError(graph_.host, lastErr);
                 return false;
@@ -1742,7 +1701,7 @@ private:
 
     std::wstring clientId_, clientSecret_, refreshToken_, rotatedToken_, accessToken_, appDir_, error_;
     bool allowSelfSigned_ = true, ok_ = false;
-    ULONGLONG tokenExpiry_ = 0;
+    int64_t tokenExpiry_ = 0;
     HttpUrl graph_, auth_;
 };
 

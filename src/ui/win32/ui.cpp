@@ -1,7 +1,7 @@
 // JopXP - main window, custom drawing and editor logic
 #include "ui.h"
-#include "markdown.h"
-#include "printpdf.h"
+#include "core/markdown.h"
+#include "platform/printpdf.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
@@ -10,6 +10,7 @@
 #include <richole.h>
 #include <objbase.h>
 #include <shellapi.h>
+#include "platform/win32/folder_dialog.h"
 #include <gdiplus.h>
 #include <algorithm>
 #include <cmath>
@@ -906,7 +907,7 @@ std::wstring rtfImageForUrl(const Store& store, const std::wstring& url, int max
 }
 
 bool folderDialog(HWND owner, const std::wstring& title, std::wstring& path) {
-    return util::pickFolder(owner, title, path);
+    return win32FolderDialog(owner, title, path);
 }
 } // namespace ui
 

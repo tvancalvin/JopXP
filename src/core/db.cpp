@@ -1,6 +1,6 @@
 // JopXP - SQLite note store
 #include "db.h"
-#include "../third_party/sqlite/sqlite3.h"
+#include "../../third_party/sqlite/sqlite3.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -327,7 +327,7 @@ void Store::setSetting(const std::wstring& key, const std::wstring& value) {
 int Store::getIntSetting(const std::wstring& key, int def) const {
     std::wstring v = getSetting(key, L"");
     if (v.empty()) return def;
-    return _wtoi(v.c_str());
+    return util::parseInt(v);
 }
 
 void Store::setIntSetting(const std::wstring& key, int value) {
@@ -1082,23 +1082,15 @@ std::vector<BackupInfo> Store::listBackups() const {
     std::vector<BackupInfo> out;
     std::wstring dir = backupDir();
     if (dir.empty() || !util::dirExists(dir)) return out;
-    std::wstring pat = util::joinPath(dir, L"*.sqlite");
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW(pat.c_str(), &fd);
-    if (h != INVALID_HANDLE_VALUE) {
-        do {
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-            BackupInfo b;
-            b.name = fd.cFileName;
-            b.path = util::joinPath(dir, b.name);
-            b.size = ((int64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-            ULARGE_INTEGER ull;
-            ull.LowPart = fd.ftLastWriteTime.dwLowDateTime;
-            ull.HighPart = fd.ftLastWriteTime.dwHighDateTime;
-            b.modified = (int64_t)(ull.QuadPart / 10000ULL) - 11644473600000LL;
-            if (util::startsWith(b.name, L"jopxp-")) out.push_back(b);
-        } while (FindNextFileW(h, &fd));
-        FindClose(h);
+    for (const auto& f : util::listFileInfo(dir)) {
+        if (!util::endsWith(util::lower(f.name), L".sqlite")) continue;
+        if (!util::startsWith(f.name, L"jopxp-")) continue;
+        BackupInfo b;
+        b.name = f.name;
+        b.path = util::joinPath(dir, b.name);
+        b.size = f.size;
+        b.modified = f.modified;
+        out.push_back(b);
     }
     std::sort(out.begin(), out.end(), [](const BackupInfo& a, const BackupInfo& b) {
         if (a.modified != b.modified) return a.modified > b.modified;

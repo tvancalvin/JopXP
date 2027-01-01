@@ -4,8 +4,8 @@
 //   test_sync_harness.exe webdav-push|webdav-pull <profileDir> <url> <user> <pass>
 //   test_sync_harness.exe joplin-test <url> <user> <pass>
 //   test_sync_harness.exe joplin-push|joplin-pull|joplin-update|joplin-delete <profileDir> <url> <user> <pass>
-#include "../src/sync.h"
-#include "../src/util.h"
+#include "../src/core/sync.h"
+#include "../src/core/util.h"
 #include <cstdio>
 #include <cstdlib>
 

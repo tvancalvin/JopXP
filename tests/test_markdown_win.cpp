@@ -1,6 +1,6 @@
 // JopXP Markdown renderer test (run under Wine).
 // Build: see the command in the subagent report / build instructions.
-#include "markdown.h"
+#include "core/markdown.h"
 
 #include <windows.h>
 #include <richedit.h>

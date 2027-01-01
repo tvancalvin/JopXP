@@ -1,7 +1,7 @@
 // JopXP - small Windows test helper for the crypto module (run under Wine).
 // File-based commands so Python can cross-check against a Joplin-format reference.
-#include "../src/crypto.h"
-#include "../src/util.h"
+#include "../src/core/crypto.h"
+#include "../src/core/util.h"
 #include <cstdio>
 #include <string>
 

@@ -1,8 +1,8 @@
 // JopXP PDF export test. Runs under Wine.
 //   test_printpdf.exe <output.pdf> [long]
-#include "../src/printpdf.h"
-#include "../src/markdown.h"
-#include "../src/util.h"
+#include "../src/platform/printpdf.h"
+#include "../src/core/markdown.h"
+#include "../src/core/util.h"
 #include <windows.h>
 #include <gdiplus.h>
 #include <cstdio>

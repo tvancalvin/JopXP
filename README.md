@@ -117,9 +117,9 @@ Markdown and rich-text tests:
 ```bash
 i686-w64-mingw32-g++ -municode -O2 -std=gnu++17 -DUNICODE -D_UNICODE \
   -DWINVER=0x0501 -D_WIN32_WINNT=0x0501 -Isrc tests/test_markdown_win.cpp \
-  build/obj/markdown.o build/obj/util.o build/obj/md4c.o build/obj/md4c-html.o \
-  build/obj/entity.o -o build/test_markdown.exe \
-  -lgdiplus -lole32 -luuid -lgdi32 -luser32 -lcrypt32 -ladvapi32 \
+  build/obj/markdown.o build/obj/util.o build/obj/util_win32.o build/obj/md4c.o \
+  build/obj/md4c-html.o build/obj/entity.o -o build/test_markdown.exe \
+  -lgdiplus -lole32 -luuid -lgdi32 -luser32 -lcrypt32 -ladvapi32 -lshell32 \
   -static -static-libgcc -static-libstdc++
 wine build/test_markdown.exe
 ```
@@ -130,9 +130,10 @@ Import/export tests need the interop harness:
 i686-w64-mingw32-g++ -O2 -std=gnu++17 -DUNICODE -D_UNICODE \
   -DWINVER=0x0501 -D_WIN32_WINNT=0x0501 -Isrc tests/interop_harness.cpp \
   build/obj/interop.o build/obj/db.o build/obj/json.o build/obj/crypto.o \
-  build/obj/util.o build/obj/markdown.o build/obj/md4c.o build/obj/md4c-html.o \
+  build/obj/util.o build/obj/util_win32.o build/obj/http_winhttp.o \
+  build/obj/markdown.o build/obj/md4c.o build/obj/md4c-html.o \
   build/obj/entity.o build/obj/sqlite3.o -o build/interop_harness.exe \
-  -lgdiplus -lole32 -luuid -lcrypt32 -ladvapi32 -lshell32 \
+  -lgdiplus -lole32 -luuid -lcrypt32 -ladvapi32 -lshell32 -lwinhttp \
   -static -static-libgcc -static-libstdc++
 python3 tests/run_interop_tests.py
 ```
@@ -203,7 +204,10 @@ Use **File > Profile** to create or switch profiles.
 
 ## Project layout
 
-- `src/` — application source (Win32 UI, SQLite store, Markdown, sync, crypto, import/export, PDF export)
+- `src/core/` — portable core: SQLite store, Markdown, sync, crypto, import/export, utilities (no Windows headers)
+- `src/platform/win32/` — Win32 services for the core and UI: files, random bytes, clock, HTTP (WinHTTP), folder picker, print/PDF
+- `src/platform/printpdf.h` — platform print/PDF interface
+- `src/ui/win32/` — Win32 UI (main window, dialogs, entry point)
 - `resources/` — icon, manifest and Windows resource script
 - `help/` — Windows HTML Help source (`JopXP.hhp`, HTML pages) and the compiled `JopXP.chm`
 - `scripts/build.sh` — build script

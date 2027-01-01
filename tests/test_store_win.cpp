@@ -1,6 +1,6 @@
 // Store tests for full-text search, paging, backups and large attachments.
-#include "db.h"
-#include "util.h"
+#include "core/db.h"
+#include "core/util.h"
 #include "../third_party/sqlite/sqlite3.h"
 #include <cstdio>
 #include <set>

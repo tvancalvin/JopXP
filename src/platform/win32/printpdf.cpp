@@ -6,8 +6,8 @@
 // EM_FORMATRANGE, which is not available in every RichEdit implementation.
 // Each page is encoded as JPEG and placed in a small PDF file, or stretched
 // onto the printer DC as a page image.
-#include "printpdf.h"
-#include "util.h"
+#include "platform/printpdf.h"
+#include "core/util.h"
 #include <windows.h>
 #include <commdlg.h>
 #include <richedit.h>
