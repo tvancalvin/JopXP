@@ -43,7 +43,7 @@ bool httpRequest(const HttpRequest& req, HttpResponse& out) {
     };
 
     Handle session;
-    session.value = WinHttpOpen(L"JopXP/0.3.1-beta", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    session.value = WinHttpOpen(L"JopXP/0.3.2-beta", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session.value) return fail(GetLastError());
     WinHttpSetTimeouts(session.value, 15000, 15000, 20000, 30000);
 
