@@ -36,7 +36,7 @@ Carefully! These systems no longer get security updates, so maybe don't take you
 
 JopXP is a native 32-bit notes app for Windows XP, Vista and 7. It stores notes in SQLite, edits GitHub-flavoured Markdown, and syncs with Joplin-compatible targets. It uses the Win32 API and RichEdit, so it has no browser engine or .NET dependency.
 
-**Status:** 0.3.0 Beta. Download the setup EXE or ZIP from the [v0.3.0-beta release](https://github.com/tvancalvin/JopXP/releases/tag/v0.3.0-beta).
+**Status:** 0.3.1 Beta. Download the setup EXE or ZIP from the [v0.3.1-beta release](https://github.com/tvancalvin/JopXP/releases/tag/v0.3.1-beta).
 
 ## Screenshots
 
@@ -84,7 +84,7 @@ To build the Windows setup EXE, run NSIS from the project folder:
 makensis scripts/JopXP.nsi
 ```
 
-This creates `dist/JopXP-0.3.0-beta-Setup.exe`. It installs `JopXP.exe`, `JopXP.chm`, and `README.md` into Program Files, adds Start Menu and desktop shortcuts, and includes an uninstaller. Build the app first so `dist/JopXP.exe` and `dist/JopXP.chm` exist.
+This creates `dist/JopXP-0.3.1-beta-Setup.exe`. It installs `JopXP.exe`, `JopXP.chm`, and `README.md` into Program Files, adds Start Menu and desktop shortcuts, and includes an uninstaller. Build the app first so `dist/JopXP.exe` and `dist/JopXP.chm` exist.
 
 ## Tests
 
