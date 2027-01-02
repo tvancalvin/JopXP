@@ -267,6 +267,7 @@ struct JopApp {
     HFONT hfControl = nullptr;
     HFONT hfEditor = nullptr;
     HBRUSH brushWhite = nullptr;
+    HBRUSH brushGutter = nullptr;
     HBRUSH brushSearch = nullptr;
     HBRUSH brushPanel = nullptr;
 

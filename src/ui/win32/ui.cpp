@@ -35,6 +35,7 @@ inline Color GC(COLORREF c, int a = 255) { return Color((BYTE)a, GetRValue(c), G
 
 bool g_darkMode = false;
 #define CL_WHITE (g_darkMode ? CREF(27, 29, 34) : CREF(255, 255, 255))
+#define CL_GUTTER (g_darkMode ? CREF(32, 36, 44) : CREF(241, 245, 249))
 #define CL_SIDEBAR (g_darkMode ? CREF(24, 26, 31) : CREF(245, 246, 248))
 #define CL_BORDER (g_darkMode ? CREF(55, 60, 70) : CREF(225, 228, 232))
 #define CL_TEXT (g_darkMode ? CREF(230, 234, 240) : CREF(31, 35, 40))
@@ -999,6 +1000,7 @@ void JopApp::shutdown() {
     if (hfControl) { DeleteObject(hfControl); hfControl = nullptr; }
     if (hfEditor) { DeleteObject(hfEditor); hfEditor = nullptr; }
     if (brushWhite) { DeleteObject(brushWhite); brushWhite = nullptr; }
+    if (brushGutter) { DeleteObject(brushGutter); brushGutter = nullptr; }
     if (brushSearch) { DeleteObject(brushSearch); brushSearch = nullptr; }
     if (brushPanel) { DeleteObject(brushPanel); brushPanel = nullptr; }
     store.close();
@@ -1132,6 +1134,7 @@ void JopApp::createWindows() {
     }
 
     brushWhite = CreateSolidBrush(CL_WHITE);
+    brushGutter = CreateSolidBrush(CL_GUTTER);
     brushSearch = CreateSolidBrush(CL_INPUT);
     brushPanel = CreateSolidBrush(CL_SIDEBAR);
 
@@ -1296,7 +1299,7 @@ void JopApp::paintLineNumbers(HDC dc) {
     if (!lineNumbers) return;
     RECT rc;
     GetClientRect(lineNumbers, &rc);
-    FillRect(dc, &rc, brushWhite ? brushWhite : (HBRUSH)GetStockObject(WHITE_BRUSH));
+    FillRect(dc, &rc, brushGutter ? brushGutter : (brushWhite ? brushWhite : (HBRUSH)GetStockObject(WHITE_BRUSH)));
     if (editor && hasNote) {
         ensureLineStarts();
         if (!lineStarts.empty()) {
@@ -1660,9 +1663,11 @@ void JopApp::setDistractionFreeColor(int index) {
 void JopApp::applyTheme() {
     g_darkMode = darkMode;
     if (brushWhite) { DeleteObject(brushWhite); brushWhite = nullptr; }
+    if (brushGutter) { DeleteObject(brushGutter); brushGutter = nullptr; }
     if (brushSearch) { DeleteObject(brushSearch); brushSearch = nullptr; }
     if (brushPanel) { DeleteObject(brushPanel); brushPanel = nullptr; }
     brushWhite = CreateSolidBrush(CL_WHITE);
+    brushGutter = CreateSolidBrush(CL_GUTTER);
     brushSearch = CreateSolidBrush(CL_INPUT);
     brushPanel = CreateSolidBrush(CL_SIDEBAR);
     bool wasLoading = loading;
@@ -1734,7 +1739,7 @@ Layout JopApp::getLayout() const {
         int gw = lineNumberGutterWidth();
         if (gw <= 0) return;
         L.lineGutter = { L.editor.left, L.editor.top, L.editor.left + gw, L.editor.bottom };
-        L.editor.left += gw;
+        L.editor.left += gw + 8;
     };
     GetClientRect(hwnd, &L.client);
     int w = L.client.right, h = L.client.bottom;

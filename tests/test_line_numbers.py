@@ -38,7 +38,8 @@ def check_gutter_visible(app, label):
     g = gutter(app)
     assert g["visible"] == 1, f"{label}: gutter not visible: {g}"
     assert g["w"] >= 36, f"{label}: gutter too narrow: {g}"
-    assert g["editor_x"] == g["x"] + g["w"], f"{label}: editor does not start after gutter: {g}"
+    gap = g["editor_x"] - (g["x"] + g["w"])
+    assert 0 < gap <= 24, f"{label}: expected a small margin after gutter, got gap {gap}: {g}"
     return g
 
 
