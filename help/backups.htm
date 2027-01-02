@@ -8,12 +8,13 @@ h2 { font-size: 13pt; margin: 18px 0 6px 0; }
 </style></head>
 <body>
 <h1>Backups</h1>
-<p>JopXP can back up the notes database automatically. Open <b>File &gt; Settings... &gt; Backups</b> to change the schedule and the number of copies to keep.</p>
+<p>JopXP can back up the full profile automatically. Open <b>File &gt; Settings... &gt; Backups</b> to change the schedule and the number of copies to keep.</p>
 <ul>
 <li>By default, JopXP makes a backup at startup and then once every 24 hours. It keeps the last 10 backups.</li>
-<li>Backups are SQLite files in the <b>backups</b> folder inside the data folder.</li>
+<li>Backups are SQLite files in the <b>backups</b> folder inside the data folder. Each backup has a matching <b>.resources</b> folder with its attachments.</li>
+<li>Before the first sync after an app update, JopXP saves a dated copy named <b>jopxp-pre-sync-YYYYMMDD-HHMMSS.sqlite</b>. It keeps the last few copies (the same number as <b>Keep the last backups</b>).</li>
 <li>Click <b>Back up now</b> to make a copy immediately.</li>
-<li>Choose a backup and click <b>Restore selected...</b> to restore it. JopXP saves the current database first, then reloads the notes.</li>
-<li>Backups contain notes, notebooks, tags and settings. Attachments stay in the <b>resources</b> folder and are not copied into backup files.</li>
+<li>Choose a backup and click <b>Restore selected...</b> to restore it. JopXP saves the current profile first, then restores and reloads the notes, notebooks, tags, settings and attachments.</li>
+<li>Backups contain notes, notebooks, tags, settings and attachments. Restoring an older backup without a <b>.resources</b> folder leaves the current attachments in place.</li>
 </ul>
 </body></html>

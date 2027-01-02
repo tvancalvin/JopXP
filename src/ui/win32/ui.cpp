@@ -1016,6 +1016,7 @@ bool JopApp::init(HINSTANCE inst, const std::wstring& dir, std::wstring* err) {
     util::setLogPath(util::joinPath(dataDir, L"jopxp.log"));
     std::wstring e;
     if (!store.open(dataDir, &e)) { if (err) *err = e; return false; }
+    store.checkAppVersion(ui::kAppVersion);
     store.seedIfEmpty();
     loadSettings();
     if (!registerClasses()) { if (err) *err = L"Cannot register window classes."; return false; }
@@ -2160,6 +2161,20 @@ bool JopApp::backupNow(std::wstring* err) {
     int keep = std::max(1, std::min(50, store.getIntSetting(L"backup.keep", 10)));
     if (!store.backupNow(L"jopxp-backup-", keep, err)) return false;
     store.setSetting(L"backup.last", util::format(L"%lld", (long long)util::nowMs()));
+    return true;
+}
+
+bool JopApp::backupBeforeSync() {
+    if (!store.syncUpdateBackupPending()) return true;
+    int keep = std::max(1, std::min(50, store.getIntSetting(L"backup.keep", 10)));
+    std::wstring err;
+    if (!store.backupBeforeSyncIfPending(keep, &err)) {
+        util::logLine(L"Backup before sync failed: " + err);
+        showToast(L"Could not save a backup before sync. Sync was not started.", 5000);
+        return false;
+    }
+    store.setSetting(L"backup.last", util::format(L"%lld", (long long)util::nowMs()));
+    util::logLine(L"Backup created before sync after an update.");
     return true;
 }
 
@@ -4752,6 +4767,7 @@ void JopApp::syncNow() {
         MessageBoxW(hwnd, L"Enter the OneDrive client ID and refresh token in Settings before syncing.", L"Sync", MB_OK | MB_ICONINFORMATION);
         return;
     }
+    if (!backupBeforeSync()) return;
     startSyncThread(cfg);
 }
 

@@ -760,7 +760,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(st->statusCounts, BM_SETCHECK, S.getIntSetting(L"ui.statusCounts", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
             st->resetAppearance = mk(L"BUTTON", L"Reset to defaults", WS_TABSTOP | BS_PUSHBUTTON, 184, 324, 150, 28, ID_RESETAPPEAR);
 
-            st->backupAuto = mk(L"BUTTON", L"Back up the database automatically", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 112, 420, 22, ID_BACKUPAUTO);
+            st->backupAuto = mk(L"BUTTON", L"Back up automatically", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 112, 420, 22, ID_BACKUPAUTO);
             SendMessageW(st->backupAuto, BM_SETCHECK, S.getIntSetting(L"backup.auto", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
             st->backupInterval = mk(L"EDIT", util::format(L"%d", std::max(1, S.getIntSetting(L"backup.intervalHours", 24))), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 144, 60, 22, ID_BACKUPINTERVAL);
             st->backupKeep = mk(L"EDIT", util::format(L"%d", std::max(1, S.getIntSetting(L"backup.keep", 10))), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 176, 60, 22, ID_BACKUPKEEP);
@@ -848,7 +848,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     return 0;
                 }
                 std::wstring path = st->backupListPaths[sel];
-                std::wstring msg = L"Restore \"" + util::baseName(path) + L"\"?\n\nJopXP saves a copy of the current database in the backups folder first. Notes and settings become the same as in the backup. Attachments stay in the data folder.";
+                std::wstring msg = L"Restore \"" + util::baseName(path) + L"\"?\n\nJopXP saves a copy of the current profile in the backups folder first. Notes, notebooks, tags and settings become the same as in the backup. Attachments stored in the backup replace the current attachments.";
                 if (MessageBoxW(h, msg.c_str(), L"Restore backup", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return 0;
                 std::wstring err;
                 bool ok = false;
@@ -988,10 +988,10 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     dTxt(g, L"Font changes apply when you click Save. The editor uses Consolas or Courier New; the preview uses Tahoma.", st->fTiny, RectF((float)x0, 376, (float)rw, 32), DGC(D_MUTED), 0, false, false, true, 2);
                 } else if (st->page == PAGE_BACKUP) {
                     dTxt(g, L"Backups", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Keep local copies of your notes database and restore one when you need it.", st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
+                    dTxt(g, L"Keep local copies of your profile and restore one when you need it.", st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
                     dTxt(g, L"Back up every (hours, 1-720)", st->fBody, RectF((float)x0, 144, 230, 22), DGC(D_TEXT), 0, false, true);
                     dTxt(g, L"Keep the last backups (1-50)", st->fBody, RectF((float)x0, 176, 230, 22), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Choose a backup from the list and click Restore selected. The backup contains notes, notebooks, tags and settings. Attachments stay in the data folder.", st->fTiny, RectF((float)x0, 438, (float)rw, 30), DGC(D_MUTED), 0, true, false, true, 2);
+                    dTxt(g, L"Choose a backup from the list and click Restore selected. The backup contains notes, notebooks, tags, settings and attachments.", st->fTiny, RectF((float)x0, 438, (float)rw, 30), DGC(D_MUTED), 0, true, false, true, 2);
                 } else {
                     dTxt(g, L"About JopXP", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
                     dTxt(g, std::wstring(L"Version ") + ui::kAppVersion + L"  -  native notes for Windows XP, Vista and 7", st->fBold, RectF((float)x0, 64, (float)rw, 22), DGC(D_ACCENT_DARK), 0, false, true);

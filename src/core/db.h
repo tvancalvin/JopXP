@@ -149,6 +149,9 @@ public:
     std::vector<BackupInfo> listBackups() const;
     bool backupNow(const std::wstring& prefix = L"jopxp-backup-", int keep = 10, std::wstring* err = nullptr);
     bool restoreBackup(const std::wstring& path, std::wstring* err = nullptr);
+    bool checkAppVersion(const std::wstring& currentVersion);
+    bool syncUpdateBackupPending() const;
+    bool backupBeforeSyncIfPending(int keep, std::wstring* err = nullptr);
 
     // History
     std::vector<Revision> revisions(const std::wstring& noteId) const;

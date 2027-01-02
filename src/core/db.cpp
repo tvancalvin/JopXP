@@ -1140,6 +1140,21 @@ bool Store::setCustomOrder(const std::vector<std::wstring>& noteIds) {
 
 // ---------------------------------------------------------------- Backups
 
+static std::wstring backupResourcesDir(const std::wstring& backupFile) {
+    return backupFile + L".resources";
+}
+
+static bool copyDirTree(const std::wstring& from, const std::wstring& to) {
+    if (!util::ensureDir(to)) return false;
+    for (const auto& name : util::listDir(from, false)) {
+        if (!util::copyFile(util::joinPath(from, name), util::joinPath(to, name))) return false;
+    }
+    for (const auto& name : util::listDir(from, true)) {
+        if (!copyDirTree(util::joinPath(from, name), util::joinPath(to, name))) return false;
+    }
+    return true;
+}
+
 std::vector<BackupInfo> Store::listBackups() const {
     std::vector<BackupInfo> out;
     std::wstring dir = backupDir();
@@ -1194,14 +1209,25 @@ bool Store::backupNow(const std::wstring& prefix, int keep, std::wstring* err) {
         util::deleteFile(dest);
         return false;
     }
+    std::wstring resDest = backupResourcesDir(dest);
+    util::deleteDirRecursive(resDest);
+    if (!copyDirTree(resourceDir(), resDest)) {
+        util::deleteDirRecursive(resDest);
+        util::deleteFile(dest);
+        if (err) *err = L"Cannot copy attachments into the backup.";
+        return false;
+    }
     if (keep > 0) {
         keep = std::max(1, std::min(50, keep));
         auto all = listBackups();
         int seen = 0;
         for (const auto& b : all) {
-            if (!util::startsWith(b.name, L"jopxp-backup-")) continue;
+            if (!util::startsWith(b.name, prefix)) continue;
             ++seen;
-            if (seen > keep) util::deleteFile(b.path);
+            if (seen > keep) {
+                util::deleteFile(b.path);
+                util::deleteDirRecursive(backupResourcesDir(b.path));
+            }
         }
     }
     if (err) err->clear();
@@ -1212,14 +1238,25 @@ bool Store::restoreBackup(const std::wstring& path, std::wstring* err) {
     if (!db_) { if (err) *err = L"The database is not open."; return false; }
     if (path.empty() || !util::fileExists(path)) { if (err) *err = L"The backup file does not exist."; return false; }
     if (!util::isPathInside(backupDir(), path)) { if (err) *err = L"Choose a backup from the backups folder."; return false; }
+    std::wstring backupRes = backupResourcesDir(path);
+    bool hasBackupRes = util::dirExists(backupRes);
+    std::wstring stageRes = util::joinPath(dataDir_, L"resources.restore-tmp");
+    util::deleteDirRecursive(stageRes);
+    if (hasBackupRes && !copyDirTree(backupRes, stageRes)) {
+        util::deleteDirRecursive(stageRes);
+        if (err) *err = L"Cannot copy attachments from the backup.";
+        return false;
+    }
     std::wstring preErr;
     if (!backupNow(L"jopxp-pre-restore-", 0, &preErr)) {
-        if (err) *err = L"Cannot save the current database before restoring: " + preErr;
+        util::deleteDirRecursive(stageRes);
+        if (err) *err = L"Cannot save the current profile before restoring: " + preErr;
         return false;
     }
     std::wstring current = util::joinPath(dataDir_, L"database.sqlite");
     close();
     if (!util::copyFile(path, current)) {
+        util::deleteDirRecursive(stageRes);
         std::wstring reopenErr;
         open(dataDir_, &reopenErr);
         if (err) *err = L"Cannot replace the database with the backup.";
@@ -1227,11 +1264,55 @@ bool Store::restoreBackup(const std::wstring& path, std::wstring* err) {
     }
     util::deleteFile(current + L"-wal");
     util::deleteFile(current + L"-journal");
+    if (hasBackupRes) {
+        std::wstring resDir = resourceDir();
+        if (!util::deleteDirRecursive(resDir) || !copyDirTree(stageRes, resDir)) {
+            util::deleteDirRecursive(stageRes);
+            std::wstring reopenErr;
+            open(dataDir_, &reopenErr);
+            if (err) *err = L"Cannot replace the attachments with the backup contents.";
+            return false;
+        }
+        util::deleteDirRecursive(stageRes);
+    }
     std::wstring openErr;
     if (!open(dataDir_, &openErr)) {
         if (err) *err = L"The restored database could not be opened: " + openErr;
         return false;
     }
+    if (err) err->clear();
+    return true;
+}
+
+bool Store::checkAppVersion(const std::wstring& currentVersion) {
+    if (currentVersion.empty()) return false;
+    std::wstring last = getSetting(L"app.version", L"");
+    bool pending = getIntSetting(L"backup.updatePending", 0) != 0;
+    if (last == currentVersion) return pending;
+    bool existing = !last.empty();
+    if (!existing) {
+        Stats st = stats();
+        existing = (st.notes + st.folders + st.tags + st.resources) > 0;
+    }
+    if (existing) {
+        setIntSetting(L"backup.updatePending", 1);
+        pending = true;
+    }
+    setSetting(L"app.version", currentVersion);
+    return pending;
+}
+
+bool Store::syncUpdateBackupPending() const {
+    return getIntSetting(L"backup.updatePending", 0) != 0;
+}
+
+bool Store::backupBeforeSyncIfPending(int keep, std::wstring* err) {
+    if (!syncUpdateBackupPending()) {
+        if (err) err->clear();
+        return true;
+    }
+    if (!backupNow(L"jopxp-pre-sync-", keep, err)) return false;
+    setIntSetting(L"backup.updatePending", 0);
     if (err) err->clear();
     return true;
 }

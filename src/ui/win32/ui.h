@@ -337,6 +337,7 @@ struct JopApp {
     void loadMoreNotes();
     void maybeLoadMoreNotes();
     bool backupNow(std::wstring* err = nullptr);
+    bool backupBeforeSync();
     bool backupTick();
     bool restoreBackupFrom(const std::wstring& path, std::wstring* err = nullptr);
 

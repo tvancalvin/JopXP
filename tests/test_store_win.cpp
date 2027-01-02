@@ -2,7 +2,9 @@
 #include "core/db.h"
 #include "core/util.h"
 #include "../third_party/sqlite/sqlite3.h"
+#include <algorithm>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -25,6 +27,53 @@ static std::vector<Note> search(Store& s, const std::wstring& q) {
     nq.scope = NoteQuery::Search;
     nq.arg = q;
     return s.notes(nq, 100, 0);
+}
+
+struct ProfileDump {
+    std::map<std::wstring, std::wstring> folders, tags, notes;
+    std::map<std::wstring, std::string> resources;
+};
+
+static ProfileDump dumpProfile(Store& s) {
+    ProfileDump d;
+    for (const auto& f : s.folders()) {
+        d.folders[f.id] = util::format(L"%s|%s|%lld|%lld|%lld|%lld",
+            f.title.c_str(), f.parentId.c_str(), (long long)f.created, (long long)f.updated,
+            (long long)f.userCreated, (long long)f.userUpdated);
+    }
+    for (const auto& t : s.tags()) {
+        d.tags[t.id] = util::format(L"%s|%lld|%lld|%lld|%lld",
+            t.title.c_str(), (long long)t.created, (long long)t.updated,
+            (long long)t.userCreated, (long long)t.userUpdated);
+    }
+    for (const auto& n : s.allNotes()) {
+        std::vector<std::wstring> tagIds;
+        for (const auto& t : s.tagsForNote(n.id)) tagIds.push_back(t.id);
+        std::sort(tagIds.begin(), tagIds.end());
+        std::wstring joined;
+        for (const auto& id : tagIds) joined += (joined.empty() ? L"" : L",") + id;
+        d.notes[n.id] = util::format(L"%s|%s|%s|%s|%d|%d|%d|%lld|%lld|%lld|%lld|%lld|%d|%s",
+            n.parentId.c_str(), n.title.c_str(), n.body.c_str(), joined.c_str(),
+            n.favorite ? 1 : 0, n.isTodo ? 1 : 0, n.isConflict ? 1 : 0,
+            (long long)n.created, (long long)n.updated, (long long)n.deletedTime,
+            (long long)n.todoDue, (long long)n.todoCompleted, n.markupLanguage, n.source.c_str());
+    }
+    for (const auto& r : s.resources()) {
+        std::string bytes;
+        util::readFile(s.resourcePath(r), bytes);
+        std::wstring meta = util::format(L"%s|%s|%s|%s|%lld|%lld|%lld|%lld|%lld|%lld|%lld",
+            r.title.c_str(), r.mime.c_str(), r.filename.c_str(), r.fileExtension.c_str(),
+            (long long)r.size, (long long)r.created, (long long)r.updated,
+            (long long)r.userCreated, (long long)r.userUpdated, (long long)r.blobUpdated, (long long)bytes.size());
+        d.resources[r.id] = util::narrow(meta) + "|" + bytes;
+    }
+    return d;
+}
+
+static int countBackups(Store& s, const std::wstring& prefix) {
+    int n = 0;
+    for (const auto& b : s.listBackups()) if (util::startsWith(b.name, prefix)) ++n;
+    return n;
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -123,6 +172,118 @@ int wmain(int argc, wchar_t** argv) {
     int regular = 0;
     for (const auto& b : s.listBackups()) if (util::startsWith(b.name, L"jopxp-backup-")) ++regular;
     check(regular == 3, "backup retention count");
+
+    // Full-profile backup: back up, wipe notes/notebooks/tags/attachments, then restore.
+    {
+        std::wstring fullDir = util::joinPath(dir, L"full-profile");
+        Store full;
+        check(full.open(fullDir, &err), "open full-profile store");
+        std::wstring work = full.addFolder(L"Work");
+        std::wstring personal = full.addFolder(L"Personal", work);
+        std::wstring tag1 = full.addTag(L"urgent");
+        std::wstring tag2 = full.addTag(L"home");
+        check(!work.empty() && !personal.empty() && !tag1.empty() && !tag2.empty(), "seed full-profile notebooks and tags");
+        std::wstring note1 = full.createNote(work, L"Plan", L"Plan body.");
+        std::wstring note2 = full.createNote(personal, L"List", L"List body.");
+        check(!note1.empty() && !note2.empty(), "seed full-profile notes");
+        full.setNoteTags(note1, { tag1, tag2 });
+        full.setNoteTags(note2, { tag2 });
+        std::string photo;
+        photo.push_back('P');
+        photo.push_back('\0');
+        photo += "binary-photo-payload";
+        std::string doc = "attachment-two-payload";
+        std::wstring r1 = full.addResourceFromData(note1, L"photo.png", photo, &err);
+        std::wstring r2 = full.addResourceFromData(note2, L"doc.txt", doc, &err);
+        check(!r1.empty() && !r2.empty(), "seed full-profile attachments");
+        check(full.updateNoteFields(note1, L"Plan", L"Plan body with :/" + r1), "link first attachment");
+        check(full.updateNoteFields(note2, L"List", L"List body with :/" + r2), "link second attachment");
+        ProfileDump before = dumpProfile(full);
+        check(before.folders.size() == 2 && before.tags.size() == 2 && before.notes.size() == 2 && before.resources.size() == 2,
+              "full profile has all content before backup");
+
+        check(full.backupNow(L"jopxp-backup-", 3, &err), "back up full profile");
+        std::wstring fullBackup;
+        for (const auto& b : full.listBackups()) {
+            if (util::startsWith(b.name, L"jopxp-backup-")) { fullBackup = b.path; break; }
+        }
+        check(!fullBackup.empty() && util::dirExists(fullBackup + L".resources"), "full backup includes attachment folder");
+
+        const char* wipeSql =
+            "DELETE FROM note_tags;"
+            "DELETE FROM note_resources;"
+            "DELETE FROM note_order;"
+            "DELETE FROM resource_ocr;"
+            "DELETE FROM resources;"
+            "DELETE FROM revisions;"
+            "DELETE FROM notes;"
+            "DELETE FROM tags;"
+            "DELETE FROM folders;";
+        check(sqlite3_exec(full.handle(), wipeSql, nullptr, nullptr, nullptr) == SQLITE_OK, "wipe profile database");
+        check(util::deleteDirRecursive(full.resourceDir()) && util::ensureDir(full.resourceDir()), "wipe profile attachments");
+        util::writeFile(util::joinPath(full.resourceDir(), L"stale.bin"), "stale");
+        Stats empty = full.stats();
+        check(empty.notes == 0 && empty.folders == 0 && empty.tags == 0 && empty.resources == 0, "profile is empty after wipe");
+
+        check(full.restoreBackup(fullBackup, &err), "restore full profile");
+        ProfileDump after = dumpProfile(full);
+        check(after.folders == before.folders, "restored notebooks match backup exactly");
+        check(after.tags == before.tags, "restored tags match backup exactly");
+        check(after.notes == before.notes, "restored notes and tag links match backup exactly");
+        check(after.resources == before.resources, "restored attachment records and bytes match backup exactly");
+        check(!util::fileExists(util::joinPath(full.resourceDir(), L"stale.bin")), "restore removes attachments that are not in the backup");
+        full.close();
+    }
+
+    // Update backup: save once before the first sync after an app version change, keeping the last few.
+    {
+        std::wstring updateDir = util::joinPath(dir, L"update-profile");
+        Store up;
+        check(up.open(updateDir, &err), "open update-profile store");
+        check(!up.checkAppVersion(L"1.0"), "fresh profile records version without scheduling a backup");
+        check(up.backupBeforeSyncIfPending(3, &err), "sync on fresh profile needs no update backup");
+        check(countBackups(up, L"jopxp-pre-sync-") == 0, "fresh profile has no update backup");
+        std::wstring uf = up.addFolder(L"Update Notes");
+        std::wstring un = up.createNote(uf, L"Before Update", L"Data before update");
+        std::wstring ut = up.addTag(L"keep");
+        up.setNoteTags(un, { ut });
+        std::wstring ur = up.addResourceFromData(un, L"before-update.txt", "update payload", &err);
+        check(!ur.empty(), "seed update-profile content and attachment");
+        up.close();
+        check(up.open(updateDir, &err), "reopen update-profile store");
+        check(!up.checkAppVersion(L"1.0"), "same app version does not schedule an update backup");
+        up.close();
+        check(up.open(updateDir, &err), "reopen update-profile store for update");
+        check(up.checkAppVersion(L"2.0"), "existing profile schedules a backup after an app update");
+        check(up.syncUpdateBackupPending(), "update backup is pending before sync");
+        up.close();
+        check(up.open(updateDir, &err), "restart before first sync");
+        check(up.checkAppVersion(L"2.0") && up.syncUpdateBackupPending(), "pending update backup survives a restart");
+        check(up.backupBeforeSyncIfPending(3, &err), "create backup before first sync after update");
+        check(!up.syncUpdateBackupPending(), "pending update backup is cleared after saving");
+        check(countBackups(up, L"jopxp-pre-sync-") == 1, "first sync after update creates one dated backup");
+        std::wstring prePath;
+        for (const auto& b : up.listBackups()) if (util::startsWith(b.name, L"jopxp-pre-sync-")) { prePath = b.path; break; }
+        check(!prePath.empty() && util::dirExists(prePath + L".resources"), "update backup includes attachments");
+        std::wstring resName = util::baseName(up.resourcePath(ur));
+        check(!resName.empty() && util::fileExists(util::joinPath(prePath + L".resources", resName)), "update backup attachment bytes are stored");
+        check(up.backupBeforeSyncIfPending(3, &err), "later sync without update needs no new backup");
+        check(countBackups(up, L"jopxp-pre-sync-") == 1, "only the first sync after update creates a backup");
+        for (int v = 3; v <= 6; ++v) {
+            std::wstring version = util::format(L"%d.0", v);
+            check(up.checkAppVersion(version), "next app update schedules a backup");
+            check(up.backupBeforeSyncIfPending(3, &err), "create next update backup");
+        }
+        check(countBackups(up, L"jopxp-pre-sync-") == 3, "update backups keep only the last three");
+        up.close();
+
+        std::wstring legacyDir = util::joinPath(dir, L"legacy-profile");
+        Store legacy;
+        check(legacy.open(legacyDir, &err), "open legacy-profile store");
+        legacy.createNote(L"", L"Old note", L"Created before version tracking");
+        check(legacy.checkAppVersion(L"1.0"), "profile without a saved version schedules an update backup");
+        legacy.close();
+    }
 
     s.close();
     if (failures) { std::printf("FAILED: %d checks\n", failures); return 1; }

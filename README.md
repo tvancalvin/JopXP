@@ -144,7 +144,7 @@ python3 tests/test_line_numbers.py
 # Status bar position and word/character count options
 python3 tests/test_status_bar.py
 
-# Hidden theme shortcut/menu state, hidden preview save, sidebar refresh
+# Hidden theme shortcut/menu state, hidden preview save, sidebar refresh, update backup
 python3 tests/test_ui_behaviors.py
 
 # Core regression tests for review fixes
@@ -234,13 +234,14 @@ To encrypt notes and attachments on the sync target, enable **Encrypt notes on t
 
 ### Backups
 
-JopXP can back up the notes database automatically. Open **File > Settings... > Backups** to change the schedule and the number of copies to keep.
+JopXP can back up the full profile automatically. Open **File > Settings... > Backups** to change the schedule and the number of copies to keep.
 
 - By default, JopXP makes a backup at startup and then once every 24 hours. It keeps the last 10 backups.
-- Backups are SQLite files in the `backups` folder inside the data folder.
+- Backups are SQLite files in the `backups` folder inside the data folder. Each backup has a matching `.resources` folder with its attachments.
+- Before the first sync after an app update, JopXP saves a dated copy named `jopxp-pre-sync-YYYYMMDD-HHMMSS.sqlite`. It keeps the last few copies (the same number as **Keep the last backups**).
 - Click **Back up now** to make a copy immediately.
-- Choose a backup and click **Restore selected...** to restore it. JopXP saves the current database first, then reloads the notes.
-- Backups contain notes, notebooks, tags and settings. Attachments stay in the `resources` folder and are not copied into backup files.
+- Choose a backup and click **Restore selected...** to restore it. JopXP saves the current profile first, then restores and reloads the notes, notebooks, tags, settings and attachments.
+- Backups contain notes, notebooks, tags, settings and attachments. Restoring an older backup without a `.resources` folder leaves the current attachments in place.
 
 ### Data folder and profiles
 

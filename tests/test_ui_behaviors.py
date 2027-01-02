@@ -2,8 +2,10 @@
 """Automated UI behavior tests under Wine.
 
 Covers the hidden light theme shortcut/menu state, saving while the preview is
-hidden, and sidebar cache refresh after creating a note.
+hidden, sidebar cache refresh after creating a note, and the pre-sync backup
+saved by the first sync after an app update.
 """
+import os
 import re
 import shutil
 import sqlite3
@@ -21,18 +23,54 @@ from test_styled_editor import (  # noqa: E402
 
 CMD_NEW_NOTE = 1001
 CMD_SAVE = 1004
+CMD_SYNC = 1005
 CMD_LAYOUT_EDITOR = 1021
 CMD_LAYOUT_SPLIT = 1022
 CMD_TOGGLE_DARK_MODE = 1025
 
 
 def setting_value(data, key):
-    con = sqlite3.connect(Path(data) / "database.sqlite")
+    con = sqlite3.connect(Path(data) / "database.sqlite", timeout=10)
     try:
         row = con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
         return None if row is None else row[0]
     finally:
         con.close()
+
+
+def set_settings(data, values):
+    con = sqlite3.connect(Path(data) / "database.sqlite", timeout=10)
+    try:
+        for key, value in values.items():
+            con.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)", (key, str(value)))
+        con.commit()
+    finally:
+        con.close()
+
+
+def note_count(db_path):
+    con = sqlite3.connect(db_path, timeout=10)
+    try:
+        return con.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
+    finally:
+        con.close()
+
+
+def pre_sync_backups(data):
+    return sorted(p.name for p in (Path(data) / "backups").glob("jopxp-pre-sync-*.sqlite"))
+
+
+def wait_for_sync(data, prev_attempt=None, timeout=60):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status = setting_value(data, "sync.lastStatus")
+        attempt = setting_value(data, "sync.lastAttempt")
+        if status == "error":
+            raise AssertionError(f"sync failed: {setting_value(data, 'sync.lastError')}")
+        if status == "ok" and attempt and attempt != prev_attempt:
+            return attempt
+        time.sleep(0.1)
+    raise AssertionError("sync did not finish")
 
 
 def menu_items(app):
@@ -193,9 +231,87 @@ def main():
         finally:
             app.close()
 
+        # 4. First sync after an app update saves one dated backup and prunes old ones.
+        upd = tmp / "update-profile"
+        upd.mkdir()
+        app = WineApp(base_dir=upd)
+        app.close()
+        data = upd / "data"
+        sync_dir = tmp / "update-sync"
+        sync_dir.mkdir()
+        backups = data / "backups"
+        shutil.rmtree(backups, ignore_errors=True)
+        backups.mkdir()
+        old_pre = [
+            ("jopxp-pre-sync-20240101-010101.sqlite", 1704067200),
+            ("jopxp-pre-sync-20240102-010202.sqlite", 1704153600),
+            ("jopxp-pre-sync-20240103-010303.sqlite", 1704240000),
+        ]
+        for name, mtime in old_pre:
+            target = backups / name
+            shutil.copyfile(data / "database.sqlite", target)
+            os.utime(target, (mtime, mtime))
+        regular = backups / "jopxp-backup-20240101-000000.sqlite"
+        shutil.copyfile(data / "database.sqlite", regular)
+        os.utime(regular, (1704067200, 1704067200))
+
+        # Simulate an older installed version with sync set to a local folder.
+        set_settings(data, {
+            "app.version": "0.0.0-old-test",
+            "backup.updatePending": "0",
+            "backup.auto": "0",
+            "backup.keep": "2",
+            "sync.target": "folder",
+            "sync.folder.path": winpath(sync_dir),
+            "sync.auto": "0",
+            "sync.last": "",
+            "sync.lastAttempt": "",
+            "sync.lastStatus": "",
+            "sync.lastError": "",
+        })
+        original_notes = note_count(data / "database.sqlite")
+
+        app = WineApp(base_dir=upd)
+        try:
+            assert setting_value(data, "backup.updatePending") == "1", \
+                "startup after a version change must schedule a pre-sync backup"
+            assert setting_value(data, "app.version") != "0.0.0-old-test", \
+                "startup must store the current app version"
+
+            app.u("cmdsync", CMD_SYNC)
+            names = pre_sync_backups(data)
+            old_names = {name for name, _ in old_pre}
+            created = [n for n in names if n not in old_names]
+            assert len(created) == 1, f"expected one new pre-sync backup, got {names}"
+            new_name = created[0]
+            assert re.fullmatch(r"jopxp-pre-sync-\d{8}-\d{6}\.sqlite", new_name), \
+                f"pre-sync backup name is not dated: {new_name}"
+            assert names == sorted(["jopxp-pre-sync-20240103-010303.sqlite", new_name]), \
+                f"old pre-sync backups were not pruned to the last two: {names}"
+            assert not (backups / "jopxp-pre-sync-20240101-010101.sqlite").exists()
+            assert not (backups / "jopxp-pre-sync-20240102-010202.sqlite").exists()
+            assert regular.exists(), "regular backups must not be pruned by pre-sync retention"
+            assert note_count(backups / new_name) == original_notes, \
+                "pre-sync backup does not contain the profile notes"
+
+            first_attempt = wait_for_sync(data)
+            assert setting_value(data, "backup.updatePending") == "0", \
+                "pending flag must clear after the pre-sync backup"
+
+            app.u("cmdsync", CMD_SYNC)
+            wait_for_sync(data, prev_attempt=first_attempt)
+            assert pre_sync_backups(data) == names, \
+                "a later sync must not create another pre-sync backup"
+            log_text = (data / "jopxp.log").read_text(errors="replace")
+            assert log_text.count("Backup created before sync after an update.") == 1, \
+                "pre-sync backup must run exactly once"
+        finally:
+            app.close()
+
         print("PASS: hidden girl mode shortcut, menu state and saved setting")
         print("PASS: dirty save does not rebuild hidden preview; preview refreshes when shown")
         print("PASS: sidebar cache refreshes after note creation")
+        print("PASS: first sync after app update saves one dated pre-sync backup and prunes old ones")
         print("UI BEHAVIORS TEST PASSED")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
