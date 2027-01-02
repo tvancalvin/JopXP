@@ -5,6 +5,7 @@
 #include "util.h"
 #include <cstring>
 #include <cstdint>
+#include <cmath>
 #include <vector>
 #include <algorithm>
 
@@ -48,7 +49,13 @@ std::string hexDecode(const std::string& hex) {
 
 static std::string hexLower(const std::string& bytes) { return util::hexEncode(bytes); }
 static bool isHexString(const std::string& s) {
-    if (s.empty()) return false;
+    // Hex data must contain complete bytes; an odd nibble would be silently dropped.
+    if (s.empty() || (s.size() & 1)) return false;
+    for (char c : s) if (hexNibble(c) < 0) return false;
+    return true;
+}
+static bool isMasterKeyId(const std::string& s) {
+    if (s.size() != 32) return false;
     for (char c : s) if (hexNibble(c) < 0) return false;
     return true;
 }
@@ -100,23 +107,59 @@ static void sha256Block(uint32_t h[8], const uint8_t* p) {
     h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
 }
 
+// Incremental SHA-256 state. PBKDF2/HMAC reuse this to avoid building temporary strings.
+struct Sha256Ctx {
+    uint32_t h[8];
+    uint8_t buf[64];
+    size_t bufLen = 0;
+    uint64_t total = 0;
+};
+
+static void sha256Init(Sha256Ctx& c) {
+    static const uint32_t init[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+    std::memcpy(c.h, init, sizeof(init));
+    c.bufLen = 0;
+    c.total = 0;
+}
+
+static void sha256Update(Sha256Ctx& c, const void* data, size_t len) {
+    if (len == 0) return;
+    const uint8_t* p = (const uint8_t*)data;
+    c.total += len;
+    if (c.bufLen) {
+        size_t n = std::min<size_t>(64 - c.bufLen, len);
+        std::memcpy(c.buf + c.bufLen, p, n);
+        c.bufLen += n;
+        p += n;
+        len -= n;
+        if (c.bufLen == 64) { sha256Block(c.h, c.buf); c.bufLen = 0; }
+    }
+    while (len >= 64) { sha256Block(c.h, p); p += 64; len -= 64; }
+    if (len) { std::memcpy(c.buf, p, len); c.bufLen = len; }
+}
+
+static void sha256Final(Sha256Ctx& c, uint8_t out[32]) {
+    uint64_t bits = c.total * 8;
+    size_t i = c.bufLen;
+    c.buf[i++] = 0x80;
+    if (i > 56) {
+        std::memset(c.buf + i, 0, 64 - i);
+        sha256Block(c.h, c.buf);
+        i = 0;
+    }
+    std::memset(c.buf + i, 0, 56 - i);
+    storebe64(c.buf + 56, bits);
+    sha256Block(c.h, c.buf);
+    for (int k = 0; k < 8; ++k) storebe32(out + k * 4, c.h[k]);
+}
+
 std::string sha256(const std::string& data) {
-    uint32_t h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
-    size_t n = data.size();
-    size_t full = n / 64;
-    for (size_t i = 0; i < full; ++i) sha256Block(h, (const uint8_t*)data.data() + i * 64);
-    uint8_t tail[128];
-    size_t rem = n % 64;
-    std::memcpy(tail, data.data() + full * 64, rem);
-    tail[rem++] = 0x80;
-    size_t padLen = (rem <= 56) ? 64 : 128;
-    std::memset(tail + rem, 0, padLen - rem);
-    storebe64(tail + padLen - 8, (uint64_t)n * 8);
-    sha256Block(h, tail);
-    if (padLen == 128) sha256Block(h, tail + 64);
-    std::string out(32, '\0');
-    for (int i = 0; i < 8; ++i) storebe32((uint8_t*)&out[i * 4], h[i]);
-    return out;
+    Sha256Ctx c;
+    sha256Init(c);
+    sha256Update(c, data.data(), data.size());
+    uint8_t out[32];
+    sha256Final(c, out);
+    return std::string((const char*)out, sizeof(out));
 }
 
 // ------------------------------------------------------------------ SHA-512
@@ -166,65 +209,152 @@ static void sha512Block(uint64_t h[8], const uint8_t* p) {
     h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
 }
 
+struct Sha512Ctx {
+    uint64_t h[8];
+    uint8_t buf[128];
+    size_t bufLen = 0;
+    uint64_t total = 0;
+};
+
+static void sha512Init(Sha512Ctx& c) {
+    static const uint64_t init[8] = { 0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL, 0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL,
+                                      0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL, 0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL };
+    std::memcpy(c.h, init, sizeof(init));
+    c.bufLen = 0;
+    c.total = 0;
+}
+
+static void sha512Update(Sha512Ctx& c, const void* data, size_t len) {
+    if (len == 0) return;
+    const uint8_t* p = (const uint8_t*)data;
+    c.total += len;
+    if (c.bufLen) {
+        size_t n = std::min<size_t>(128 - c.bufLen, len);
+        std::memcpy(c.buf + c.bufLen, p, n);
+        c.bufLen += n;
+        p += n;
+        len -= n;
+        if (c.bufLen == 128) { sha512Block(c.h, c.buf); c.bufLen = 0; }
+    }
+    while (len >= 128) { sha512Block(c.h, p); p += 128; len -= 128; }
+    if (len) { std::memcpy(c.buf, p, len); c.bufLen = len; }
+}
+
+static void sha512Final(Sha512Ctx& c, uint8_t out[64]) {
+    uint64_t bits = c.total * 8;
+    uint64_t highBits = c.total >> 61;
+    size_t i = c.bufLen;
+    c.buf[i++] = 0x80;
+    if (i > 112) {
+        std::memset(c.buf + i, 0, 128 - i);
+        sha512Block(c.h, c.buf);
+        i = 0;
+    }
+    std::memset(c.buf + i, 0, 112 - i);
+    storebe64(c.buf + 112, highBits);
+    storebe64(c.buf + 120, bits);
+    sha512Block(c.h, c.buf);
+    for (int k = 0; k < 8; ++k) storebe64(out + k * 8, c.h[k]);
+}
+
 std::string sha512(const std::string& data) {
-    uint64_t h[8] = { 0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL, 0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL,
-                      0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL, 0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL };
-    size_t n = data.size();
-    size_t full = n / 128;
-    for (size_t i = 0; i < full; ++i) sha512Block(h, (const uint8_t*)data.data() + i * 128);
-    uint8_t tail[256];
-    size_t rem = n % 128;
-    std::memcpy(tail, data.data() + full * 128, rem);
-    tail[rem++] = 0x80;
-    size_t padLen = (rem <= 112) ? 128 : 256;
-    std::memset(tail + rem, 0, padLen - rem);
-    storebe64(tail + padLen - 16, ((uint64_t)n) >> 61);
-    storebe64(tail + padLen - 8, ((uint64_t)n) * 8);
-    sha512Block(h, tail);
-    if (padLen == 256) sha512Block(h, tail + 128);
-    std::string out(64, '\0');
-    for (int i = 0; i < 8; ++i) storebe64((uint8_t*)&out[i * 8], h[i]);
-    return out;
+    Sha512Ctx c;
+    sha512Init(c);
+    sha512Update(c, data.data(), data.size());
+    uint8_t out[64];
+    sha512Final(c, out);
+    return std::string((const char*)out, sizeof(out));
 }
 
 // ------------------------------------------------------------------ HMAC / PBKDF2
 
 enum HashKind { H_SHA256, H_SHA512 };
 
-static std::string hmac(HashKind kind, const std::string& key, const std::string& msg) {
-    size_t blockSize = kind == H_SHA256 ? 64 : 128;
-    size_t outSize = kind == H_SHA256 ? 32 : 64;
-    std::string k = key;
-    if (k.size() > blockSize) k = kind == H_SHA256 ? sha256(k) : sha512(k);
-    k.resize(blockSize, '\0');
-    std::string ipad(blockSize, '\0'), opad(blockSize, '\0');
-    for (size_t i = 0; i < blockSize; ++i) {
-        ipad[i] = (char)((unsigned char)k[i] ^ 0x36);
-        opad[i] = (char)((unsigned char)k[i] ^ 0x5c);
+// Precomputed HMAC key pads. PBKDF2 reuses one HmacKey for every iteration.
+struct HmacKey {
+    HashKind kind;
+    uint8_t ipad[128];
+    uint8_t opad[128];
+
+    HmacKey(HashKind k, const std::string& key) : kind(k) {
+        size_t blockSize = kind == H_SHA256 ? 64 : 128;
+        uint8_t kb[128] = { 0 };
+        if (key.size() > blockSize) {
+            if (kind == H_SHA256) {
+                Sha256Ctx c; sha256Init(c);
+                sha256Update(c, key.data(), key.size());
+                sha256Final(c, kb);
+            } else {
+                Sha512Ctx c; sha512Init(c);
+                sha512Update(c, key.data(), key.size());
+                sha512Final(c, kb);
+            }
+        } else if (!key.empty()) {
+            std::memcpy(kb, key.data(), key.size());
+        }
+        std::memset(ipad, 0, sizeof(ipad));
+        std::memset(opad, 0, sizeof(opad));
+        for (size_t i = 0; i < blockSize; ++i) {
+            ipad[i] = (uint8_t)(kb[i] ^ 0x36);
+            opad[i] = (uint8_t)(kb[i] ^ 0x5c);
+        }
     }
-    std::string inner = kind == H_SHA256 ? sha256(ipad + msg) : sha512(ipad + msg);
-    std::string outer = kind == H_SHA256 ? sha256(opad + inner) : sha512(opad + inner);
-    outer.resize(outSize);
-    return outer;
-}
+
+    std::string compute(const std::string& msg) const {
+        if (kind == H_SHA256) {
+            Sha256Ctx inner;
+            sha256Init(inner);
+            sha256Update(inner, ipad, 64);
+            sha256Update(inner, msg.data(), msg.size());
+            uint8_t innerHash[32];
+            sha256Final(inner, innerHash);
+            Sha256Ctx outer;
+            sha256Init(outer);
+            sha256Update(outer, opad, 64);
+            sha256Update(outer, innerHash, sizeof(innerHash));
+            uint8_t out[32];
+            sha256Final(outer, out);
+            return std::string((const char*)out, sizeof(out));
+        }
+        Sha512Ctx inner;
+        sha512Init(inner);
+        sha512Update(inner, ipad, 128);
+        sha512Update(inner, msg.data(), msg.size());
+        uint8_t innerHash[64];
+        sha512Final(inner, innerHash);
+        Sha512Ctx outer;
+        sha512Init(outer);
+        sha512Update(outer, opad, 128);
+        sha512Update(outer, innerHash, sizeof(innerHash));
+        uint8_t out[64];
+        sha512Final(outer, out);
+        return std::string((const char*)out, sizeof(out));
+    }
+};
 
 std::string hmacSha256(const std::string& key, const std::string& msg) {
-    return hmac(H_SHA256, key, msg);
+    HmacKey hk(H_SHA256, key);
+    return hk.compute(msg);
 }
 
 static std::string pbkdf2(HashKind kind, const std::string& password, const std::string& salt, int iterations, size_t dkLen) {
     if (iterations < 1) iterations = 1;
     size_t outSize = kind == H_SHA256 ? 32 : 64;
     std::string out;
+    if (dkLen == 0) return out;
+    out.reserve(dkLen);
+    HmacKey hk(kind, password);
+    std::string s = salt;
+    s.reserve(salt.size() + 4);
     uint32_t blockIndex = 1;
     while (out.size() < dkLen) {
-        std::string s = salt;
+        s.resize(salt.size());
         s += (char)(blockIndex >> 24); s += (char)(blockIndex >> 16);
         s += (char)(blockIndex >> 8); s += (char)(blockIndex);
-        std::string u = hmac(kind, password, s);
+        std::string u = hk.compute(s);
         std::string t = u;
         for (int i = 1; i < iterations; ++i) {
-            u = hmac(kind, password, u);
+            u = hk.compute(u);
             for (size_t j = 0; j < outSize; ++j) t[j] = (char)((unsigned char)t[j] ^ (unsigned char)u[j]);
         }
         out += t;
@@ -293,11 +423,10 @@ struct AesKey {
         int nk = keyBits / 32;
         nr = nk + 6;
         roundKeys = 4 * (nr + 1);
-        uint8_t w[240];
-        std::memcpy(w, key, nk * 4);
+        std::memcpy(rk, key, nk * 4);
         for (int i = nk; i < roundKeys; ++i) {
             uint8_t temp[4];
-            std::memcpy(temp, w + (i - 1) * 4, 4);
+            std::memcpy(temp, rk + (i - 1) * 4, 4);
             if (i % nk == 0) {
                 uint8_t t = temp[0];
                 temp[0] = g_sbox[temp[1]] ^ g_rcon[i / nk - 1];
@@ -307,9 +436,8 @@ struct AesKey {
             } else if (nk > 6 && i % nk == 4) {
                 for (int j = 0; j < 4; ++j) temp[j] = g_sbox[temp[j]];
             }
-            for (int j = 0; j < 4; ++j) w[i * 4 + j] = w[(i - nk) * 4 + j] ^ temp[j];
+            for (int j = 0; j < 4; ++j) rk[i * 4 + j] = rk[(i - nk) * 4 + j] ^ temp[j];
         }
-        std::memcpy(rk, w, roundKeys * 4);
     }
 
     void encryptBlock(const uint8_t in[16], uint8_t out[16]) const {
@@ -366,9 +494,14 @@ static void ghashData(uint8_t y[16], const std::string& data, const uint8_t H[16
 }
 
 static std::string gcmCrypt(const std::string& key32, const std::string& iv, const std::string& data,
-                            const std::string& aad, const std::string& tag16, bool decrypt, bool& ok) {
+                            const std::string& aad, const std::string& tag16, bool decrypt,
+                            std::string* tagOut, bool& ok) {
     ok = false;
     if (key32.size() != 32 || iv.size() != 12) return std::string();
+    if (decrypt && tag16.size() != 16) return std::string();
+    // GCM uses a 32-bit block counter starting at 2; reject data that would wrap it.
+    size_t blocks = data.size() / 16 + (data.size() % 16 ? 1 : 0);
+    if ((uint64_t)blocks > 0xFFFFFFFEULL) return std::string();
     AesKey aes;
     aes.setKey((const uint8_t*)key32.data(), 256);
     uint8_t H[16];
@@ -407,10 +540,10 @@ static std::string gcmCrypt(const std::string& key32, const std::string& iv, con
     for (int i = 0; i < 16; ++i) fullTag[i] = y[i] ^ E0[i];
 
     if (!decrypt) {
+        if (tagOut) tagOut->assign((const char*)fullTag, 16);
         ok = true;
         return out;
     }
-    if (tag16.size() != 16) return std::string();
     unsigned char diff = 0;
     for (int i = 0; i < 16; ++i) diff |= (unsigned char)(fullTag[i] ^ (unsigned char)tag16[i]);
     if (diff != 0) return std::string();
@@ -420,44 +553,22 @@ static std::string gcmCrypt(const std::string& key32, const std::string& iv, con
 
 std::string aesGcmEncrypt(const std::string& key32, const std::string& iv12, const std::string& plain,
                           const std::string& aad, std::string& tag16) {
-    // Compute tag by encrypting with a placeholder to obtain fullTag.
-    AesKey aes;
-    aes.setKey((const uint8_t*)key32.data(), 256);
-    uint8_t H[16], zero[16] = { 0 };
-    aes.encryptBlock(zero, H);
-    uint8_t J0[16];
-    std::memcpy(J0, iv12.data(), 12);
-    J0[12] = 0; J0[13] = 0; J0[14] = 0; J0[15] = 1;
-    uint8_t E0[16];
-    aes.encryptBlock(J0, E0);
-
-    std::string out(plain.size(), '\0');
-    uint32_t ctr = 2;
-    for (size_t off = 0; off < plain.size(); off += 16) {
-        uint8_t cb[16], ks[16];
-        std::memcpy(cb, J0, 12);
-        storebe32(cb + 12, ctr++);
-        aes.encryptBlock(cb, ks);
-        size_t n = std::min<size_t>(16, plain.size() - off);
-        for (size_t j = 0; j < n; ++j) out[off + j] = (char)((unsigned char)plain[off + j] ^ ks[j]);
+    bool ok = false;
+    std::string tag;
+    std::string out = gcmCrypt(key32, iv12, plain, aad, std::string(), false, &tag, ok);
+    if (!ok) {
+        tag16.clear();
+        return std::string();
     }
-    uint8_t y[16] = { 0 };
-    ghashData(y, aad, H);
-    ghashData(y, out, H);
-    uint8_t lens[16];
-    storebe64(lens, (uint64_t)aad.size() * 8);
-    storebe64(lens + 8, (uint64_t)plain.size() * 8);
-    for (int i = 0; i < 16; ++i) y[i] ^= lens[i];
-    ghashMul(y, H);
-    tag16.assign(16, '\0');
-    for (int i = 0; i < 16; ++i) tag16[i] = (char)(y[i] ^ E0[i]);
+    tag16.swap(tag);
     return out;
 }
 
 bool aesGcmDecrypt(const std::string& key32, const std::string& iv12, const std::string& ct,
                    const std::string& tag16, const std::string& aad, std::string& plain) {
     bool ok = false;
-    plain = gcmCrypt(key32, iv12, ct, aad, tag16, true, ok);
+    plain = gcmCrypt(key32, iv12, ct, aad, tag16, true, nullptr, ok);
+    if (!ok) plain.clear();
     return ok;
 }
 
@@ -509,23 +620,31 @@ static bool ccmComputeTag(const AesKey& aes, const std::string& nonce, int L, in
     return true;
 }
 
+static bool validCcmTagBytes(int tagBytes) {
+    return tagBytes >= 4 && tagBytes <= 16 && (tagBytes & 1) == 0;
+}
+
 bool aesCcmEncrypt(const std::string& key, const std::string& iv, const std::string& plain,
                    const std::string& aad, int tagBytes, std::string& ctWithTag) {
     if (!aad.empty()) return false;
+    if (!validCcmTagBytes(tagBytes)) return false;
+    if (key.size() != 16 && key.size() != 24 && key.size() != 32) return false;
+    if (iv.size() < 7) return false;
     // Determine L like SJCL: minimal L for message length, but at least 15 - ivLen.
     int L = 2;
     while (L < 4 && ((uint64_t)plain.size() >> (8 * L)) > 0) ++L;
-    if (L < 15 - (int)iv.size()) L = 15 - (int)iv.size();
+    int minL = 15 - (int)iv.size();
+    if (minL > L) L = minL;
     if (L < 2 || L > 15 - 7) return false;
+    if ((uint64_t)plain.size() >= (1ULL << (8 * L))) return false;
     AesKey aes;
-    if (key.size() != 16 && key.size() != 24 && key.size() != 32) return false;
-    if (iv.size() < 7) return false;
     aes.setKey((const uint8_t*)key.data(), (int)key.size() * 8);
     std::string nonce((const char*)iv.data(), 15 - L);
     uint8_t tag[16];
     if (!ccmComputeTag(aes, nonce, L, tagBytes, aad, plain, tag)) return false;
     uint8_t s0[16];
     std::string ct = ccmCtrCrypt(aes, (const uint8_t*)nonce.data(), 15 - L, L, plain, s0);
+    ct.reserve(plain.size() + tagBytes);
     for (int i = 0; i < tagBytes; ++i) ct += (char)(tag[i] ^ s0[i]);
     ctWithTag.swap(ct);
     return true;
@@ -534,12 +653,16 @@ bool aesCcmEncrypt(const std::string& key, const std::string& iv, const std::str
 bool aesCcmDecrypt(const std::string& key, const std::string& iv, const std::string& ctWithTag,
                    const std::string& aad, int tagBytes, std::string& plain) {
     if (!aad.empty()) return false;
-    if ((int)ctWithTag.size() < tagBytes) return false;
-    size_t ctLen = ctWithTag.size() - tagBytes;
+    if (!validCcmTagBytes(tagBytes)) return false;
+    if (iv.size() < 7) return false;
+    if (ctWithTag.size() < (size_t)tagBytes) return false;
+    size_t ctLen = ctWithTag.size() - (size_t)tagBytes;
     int L = 2;
     while (L < 4 && ((uint64_t)ctLen >> (8 * L)) > 0) ++L;
-    if (L < 15 - (int)iv.size()) L = 15 - (int)iv.size();
+    int minL = 15 - (int)iv.size();
+    if (minL > L) L = minL;
     if (L < 2 || L > 15 - 7) return false;
+    if ((uint64_t)ctLen >= (1ULL << (8 * L))) return false;
     if (key.size() != 16 && key.size() != 24 && key.size() != 32) return false;
     if (iv.size() < 7) return false;
     AesKey aes;
@@ -549,10 +672,10 @@ bool aesCcmDecrypt(const std::string& key, const std::string& iv, const std::str
     std::string ct = ctWithTag.substr(0, ctLen);
     plain = ccmCtrCrypt(aes, (const uint8_t*)nonce.data(), 15 - L, L, ct, s0);
     uint8_t tag[16];
-    if (!ccmComputeTag(aes, nonce, L, tagBytes, aad, plain, tag)) return false;
+    if (!ccmComputeTag(aes, nonce, L, tagBytes, aad, plain, tag)) { plain.clear(); return false; }
     unsigned char diff = 0;
     for (int i = 0; i < tagBytes; ++i) {
-        diff |= (unsigned char)(tag[i] ^ (unsigned char)ctWithTag[ctLen + i] ^ s0[i]);
+        diff |= (unsigned char)(tag[i] ^ (unsigned char)ctWithTag[ctLen + (size_t)i] ^ s0[i]);
     }
     if (diff != 0) { plain.clear(); return false; }
     return true;
@@ -561,21 +684,19 @@ bool aesCcmDecrypt(const std::string& key, const std::string& iv, const std::str
 // ------------------------------------------------------------------ encoding helpers
 
 static std::string toUtf16Le(const std::wstring& w) {
-    std::string out;
-    out.reserve(w.size() * 2);
-    for (wchar_t c : w) {
-        uint16_t v = (uint16_t)c;
-        out += (char)(v & 0xFF);
-        out += (char)(v >> 8);
+    std::string out(w.size() * 2, '\0');
+    for (size_t i = 0; i < w.size(); ++i) {
+        uint16_t v = (uint16_t)w[i];
+        out[i * 2] = (char)(v & 0xFF);
+        out[i * 2 + 1] = (char)(v >> 8);
     }
     return out;
 }
 static std::wstring fromUtf16Le(const std::string& b) {
-    std::wstring out;
-    out.reserve(b.size() / 2);
+    std::wstring out(b.size() / 2, L'\0');
     for (size_t i = 0; i + 1 < b.size(); i += 2) {
         uint16_t v = (uint16_t)((unsigned char)b[i] | ((unsigned char)b[i + 1] << 8));
-        out += (wchar_t)v;
+        out[i / 2] = (wchar_t)v;
     }
     return out;
 }
@@ -639,6 +760,7 @@ static bool nativeEncryptRaw(int method, const std::string& keyStr, const std::s
     (void)method;
     std::string salt = randomBytes(32);
     std::string iv = randomBytes(12);
+    if (salt.size() != 32 || iv.size() != 12) { err = L"cannot generate random bytes"; return false; }
     std::string key = pbkdf2Sha512(keyStr, salt, iterations, 32);
     std::string tag;
     std::string ct = aesGcmEncrypt(key, iv, plainBytes, aad, tag);
@@ -663,11 +785,19 @@ static bool sjclDecrypt(int method, const std::string& keyStr, const std::string
     std::string ct = unb64(j.getString("ct"));
     std::string adata = j.getString("adata", "");
     if (!adata.empty()) { err = L"unsupported associated data in SJCL data"; return false; }
-    int ks = (int)j.getNumber("ks", 128);
-    int iter = (int)j.getNumber("iter", 10000);
-    int ts = (int)j.getNumber("ts", 64);
-    if (ks != 128 && ks != 192 && ks != 256) { err = L"invalid SJCL key size"; return false; }
-    if (ts != 64 && ts != 96 && ts != 128) { err = L"invalid SJCL tag size"; return false; }
+    double ksNum = j.getNumber("ks", 128);
+    double iterNum = j.getNumber("iter", 10000);
+    double tsNum = j.getNumber("ts", 64);
+    if (ksNum != 128 && ksNum != 192 && ksNum != 256) { err = L"invalid SJCL key size"; return false; }
+    if (tsNum != 64 && tsNum != 96 && tsNum != 128) { err = L"invalid SJCL tag size"; return false; }
+    // Cap the attacker-controlled work factor so a bad sync item cannot stall the app.
+    if (!(iterNum >= 1 && iterNum <= 1000000) || iterNum != std::floor(iterNum)) {
+        err = L"invalid SJCL iteration count";
+        return false;
+    }
+    int ks = (int)ksNum;
+    int ts = (int)tsNum;
+    int iter = (int)iterNum;
     std::string key = pbkdf2Sha256(keyStr, salt, iter, ks / 8);
     if (!aesCcmDecrypt(key, iv, ct, std::string(), ts / 8, plainBytes)) {
         err = L"wrong password or damaged encrypted data";
@@ -803,6 +933,7 @@ bool decryptMasterKey(int method, const std::string& password, const std::string
             return false;
     }
     if (masterKeyHex.empty()) { err = L"master key is empty"; return false; }
+    if ((masterKeyHex.size() & 1) != 0) { err = L"master key is not valid hexadecimal data"; return false; }
     for (wchar_t c : masterKeyHex) {
         if (!((c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F'))) {
             err = L"master key is not valid hexadecimal data";
@@ -815,7 +946,7 @@ bool decryptMasterKey(int method, const std::string& password, const std::string
 bool encryptText(int method, const std::string& keyStr, const std::string& masterKeyId, const std::wstring& plainText,
                  std::string& outMessage, std::wstring& err) {
     outMessage.clear();
-    if (masterKeyId.size() != 32) { err = L"invalid master key id"; return false; }
+    if (!isMasterKeyId(masterKeyId)) { err = L"invalid master key id"; return false; }
     if (method != 10) { err = util::format(L"encryption method %d is not supported for new data", method); return false; }
     outMessage = makeHeader(method, masterKeyId);
     size_t chunk = chunkSizeFor(method);
@@ -857,14 +988,15 @@ bool decryptText(const std::string& keyStr, const std::string& message, std::wst
 
 bool encryptFile(const std::string& keyStr, const std::string& masterKeyId, const std::string& binary,
                  std::string& outMessage, std::wstring& err) {
-    std::wstring b64Text = util::widen(b64(binary));
     outMessage.clear();
-    if (masterKeyId.size() != 32) { err = L"invalid master key id"; return false; }
+    if (!isMasterKeyId(masterKeyId)) { err = L"invalid master key id"; return false; }
     outMessage = makeHeader(9, masterKeyId);
-    size_t chunk = chunkSizeFor(9);
-    for (size_t i = 0; i < b64Text.size(); i += chunk) {
-        std::wstring part = b64Text.substr(i, chunk);
-        std::string binaryPart = unb64(wideToUtf8(part));
+    // FileV1 chunks are base64-aligned. 131072 base64 chars represent 98304 raw bytes,
+    // so encrypt the raw bytes directly and avoid converting the whole file to base64 text.
+    size_t chunkBytes = (chunkSizeFor(9) / 4) * 3;
+    if (chunkBytes == 0) chunkBytes = 1;
+    for (size_t i = 0; i < binary.size(); i += chunkBytes) {
+        std::string binaryPart = binary.substr(i, std::min(chunkBytes, binary.size() - i));
         std::string block;
         if (!nativeEncryptRaw(9, keyStr, binaryPart, 3, std::string(), block, err)) return false;
         if (block.size() > 0xFFFFFF) { err = L"encrypted block is too large"; return false; }
@@ -877,9 +1009,6 @@ bool decryptFile(const std::string& keyStr, const std::string& message, std::str
                  int& methodOut, std::string& keyIdOut, std::wstring& err) {
     std::wstring text;
     if (!decryptText(keyStr, message, text, methodOut, keyIdOut, err)) return false;
-    if (methodOut != 9 && methodOut != 10) {
-        // Fall back to generic block handling already done by decryptText.
-    }
     outBinary = unb64(wideToUtf8(text));
     return true;
 }

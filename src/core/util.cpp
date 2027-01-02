@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <algorithm>
+#include <limits>
 
 namespace util {
 
@@ -160,12 +161,23 @@ int64_t parseInt64(const std::wstring& s) {
         negative = s[i] == L'-';
         ++i;
     }
-    int64_t value = 0;
+    const uint64_t maxPos = (uint64_t)std::numeric_limits<int64_t>::max();
+    const uint64_t limit = negative ? maxPos + 1 : maxPos;
+    uint64_t value = 0;
     while (i < s.size() && s[i] >= L'0' && s[i] <= L'9') {
-        value = value * 10 + (s[i] - L'0');
+        uint64_t digit = (uint64_t)(s[i] - L'0');
+        if (value > (limit - digit) / 10) {
+            // Clamp instead of wrapping on very long numbers.
+            value = limit;
+            while (i < s.size() && s[i] >= L'0' && s[i] <= L'9') ++i;
+            break;
+        }
+        value = value * 10 + digit;
         ++i;
     }
-    return negative ? -value : value;
+    if (!negative) return (int64_t)value;
+    if (value == maxPos + 1) return std::numeric_limits<int64_t>::min();
+    return -(int64_t)value;
 }
 
 int parseInt(const std::wstring& s) {
@@ -204,8 +216,14 @@ std::string jsonEscapeA(const std::string& s) {
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
             default:
-                if (c < 0x20) out += formatA("\\u%04x", c);
-                else out += (char)c;
+                if (c < 0x20) {
+                    static const char hex[] = "0123456789abcdef";
+                    out += "\\u00";
+                    out += hex[c >> 4];
+                    out += hex[c & 15];
+                } else {
+                    out += (char)c;
+                }
         }
     }
     return out;
@@ -311,7 +329,11 @@ std::wstring joinPath(const std::wstring& a, const std::wstring& b) {
     if (b.size() >= 2 && b[1] == L':') return b;
     wchar_t last = a.back();
     if (last == L'\\' || last == L'/') return a + b;
+#ifdef _WIN32
     return a + L"\\" + b;
+#else
+    return a + L"/" + b;
+#endif
 }
 
 std::wstring baseName(const std::wstring& path) {

@@ -19,6 +19,7 @@
 #include <ctime>
 #include <map>
 #include <set>
+#include <string_view>
 
 using namespace Gdiplus;
 
@@ -34,27 +35,28 @@ inline COLORREF CREF(int r, int g, int b) { return RGB(r, g, b); }
 inline Color GC(COLORREF c, int a = 255) { return Color((BYTE)a, GetRValue(c), GetGValue(c), GetBValue(c)); }
 
 bool g_darkMode = false;
-#define CL_WHITE (g_darkMode ? CREF(27, 29, 34) : CREF(255, 255, 255))
-#define CL_GUTTER (g_darkMode ? CREF(32, 36, 44) : CREF(241, 245, 249))
-#define CL_SIDEBAR (g_darkMode ? CREF(24, 26, 31) : CREF(245, 246, 248))
-#define CL_BORDER (g_darkMode ? CREF(55, 60, 70) : CREF(225, 228, 232))
-#define CL_TEXT (g_darkMode ? CREF(230, 234, 240) : CREF(31, 35, 40))
-#define CL_MUTED (g_darkMode ? CREF(156, 163, 175) : CREF(107, 114, 128))
-#define CL_FAINT (g_darkMode ? CREF(112, 122, 140) : CREF(148, 163, 184))
-#define CL_ACCENT (g_darkMode ? CREF(96, 165, 250) : CREF(37, 99, 235))
-#define CL_ACCENT_DARK (g_darkMode ? CREF(59, 130, 246) : CREF(29, 78, 216))
-#define CL_ACCENT_SOFT (g_darkMode ? CREF(30, 45, 70) : CREF(232, 240, 254))
-#define CL_HOVER (g_darkMode ? CREF(40, 44, 52) : CREF(240, 244, 249))
-#define CL_SELECT (g_darkMode ? CREF(31, 50, 78) : CREF(232, 241, 253))
-#define CL_INPUT (g_darkMode ? CREF(38, 41, 48) : CREF(241, 243, 245))
-#define CL_DANGER (g_darkMode ? CREF(248, 113, 113) : CREF(220, 38, 38))
-#define CL_DANGER_SOFT (g_darkMode ? CREF(70, 30, 32) : CREF(254, 236, 236))
-#define CL_GREEN (g_darkMode ? CREF(74, 222, 128) : CREF(22, 163, 74))
-#define CL_AMBER (g_darkMode ? CREF(251, 191, 36) : CREF(217, 119, 6))
-#define CL_FAV (g_darkMode ? CREF(251, 191, 36) : CREF(234, 148, 12))
-#define CL_CHIP (g_darkMode ? CREF(38, 50, 72) : CREF(232, 238, 249))
-#define CL_SEP (g_darkMode ? CREF(45, 49, 57) : CREF(238, 240, 243))
-#define CL_SELECT_TEXT (g_darkMode ? CREF(219, 234, 254) : CREF(20, 51, 95))
+bool g_girlMode = false;
+#define CL_WHITE (g_darkMode ? CREF(27, 29, 34) : (g_girlMode ? CREF(255, 238, 246) : CREF(255, 255, 255)))
+#define CL_GUTTER (g_darkMode ? CREF(32, 36, 44) : (g_girlMode ? CREF(250, 226, 240) : CREF(241, 245, 249)))
+#define CL_SIDEBAR (g_darkMode ? CREF(24, 26, 31) : (g_girlMode ? CREF(253, 230, 243) : CREF(245, 246, 248)))
+#define CL_BORDER (g_darkMode ? CREF(55, 60, 70) : (g_girlMode ? CREF(235, 197, 220) : CREF(225, 228, 232)))
+#define CL_TEXT (g_darkMode ? CREF(230, 234, 240) : (g_girlMode ? CREF(63, 38, 62) : CREF(31, 35, 40)))
+#define CL_MUTED (g_darkMode ? CREF(156, 163, 175) : (g_girlMode ? CREF(139, 93, 128) : CREF(107, 114, 128)))
+#define CL_FAINT (g_darkMode ? CREF(112, 122, 140) : (g_girlMode ? CREF(188, 148, 176) : CREF(148, 163, 184)))
+#define CL_ACCENT (g_darkMode ? CREF(96, 165, 250) : (g_girlMode ? CREF(147, 72, 190) : CREF(37, 99, 235)))
+#define CL_ACCENT_DARK (g_darkMode ? CREF(59, 130, 246) : (g_girlMode ? CREF(112, 45, 158) : CREF(29, 78, 216)))
+#define CL_ACCENT_SOFT (g_darkMode ? CREF(30, 45, 70) : (g_girlMode ? CREF(245, 225, 252) : CREF(232, 240, 254)))
+#define CL_HOVER (g_darkMode ? CREF(40, 44, 52) : (g_girlMode ? CREF(252, 226, 241) : CREF(240, 244, 249)))
+#define CL_SELECT (g_darkMode ? CREF(31, 50, 78) : (g_girlMode ? CREF(245, 220, 250) : CREF(232, 241, 253)))
+#define CL_INPUT (g_darkMode ? CREF(38, 41, 48) : (g_girlMode ? CREF(255, 245, 251) : CREF(241, 243, 245)))
+#define CL_DANGER (g_darkMode ? CREF(248, 113, 113) : (g_girlMode ? CREF(200, 50, 110) : CREF(220, 38, 38)))
+#define CL_DANGER_SOFT (g_darkMode ? CREF(70, 30, 32) : (g_girlMode ? CREF(255, 228, 238) : CREF(254, 236, 236)))
+#define CL_GREEN (g_darkMode ? CREF(74, 222, 128) : (g_girlMode ? CREF(34, 145, 120) : CREF(22, 163, 74)))
+#define CL_AMBER (g_darkMode ? CREF(251, 191, 36) : (g_girlMode ? CREF(190, 120, 20) : CREF(217, 119, 6)))
+#define CL_FAV (g_darkMode ? CREF(251, 191, 36) : (g_girlMode ? CREF(210, 130, 40) : CREF(234, 148, 12)))
+#define CL_CHIP (g_darkMode ? CREF(38, 50, 72) : (g_girlMode ? CREF(247, 225, 246) : CREF(232, 238, 249)))
+#define CL_SEP (g_darkMode ? CREF(45, 49, 57) : (g_girlMode ? CREF(245, 214, 232) : CREF(238, 240, 243)))
+#define CL_SELECT_TEXT (g_darkMode ? CREF(219, 234, 254) : (g_girlMode ? CREF(85, 32, 118) : CREF(20, 51, 95)))
 
 struct DfColorOption {
     const wchar_t* name;
@@ -74,6 +76,7 @@ const int kDfColorCount = (int)(sizeof(kDfColors) / sizeof(kDfColors[0]));
 
 const int FMT_BTN = 28;
 const int FMT_GAP = 1;
+const int GUTTER_MARGIN = 8; // Space between the shaded gutter and the editor text.
 const int DF_BAR_H = 34;
 const int DF_BAR_PAD = 8;
 const int DF_FMT_COUNT = 11;
@@ -386,6 +389,54 @@ std::wstring getRichDocText(HWND h) {
     return s;
 }
 
+// Reuse an offscreen bitmap between paints to avoid allocating a full-window
+// surface for every frame.
+HDC acquireBackBuffer(HDC ref, int w, int h, HDC& mem, HBITMAP& bmp, HBITMAP& oldBmp, int& bw, int& bh) {
+    w = std::max(1, w); h = std::max(1, h);
+    if (!mem || bw != w || bh != h) {
+        if (mem) {
+            if (oldBmp) SelectObject(mem, oldBmp);
+            if (bmp) DeleteObject(bmp);
+            DeleteDC(mem);
+            mem = nullptr; bmp = nullptr; oldBmp = nullptr;
+        }
+        mem = CreateCompatibleDC(ref);
+        if (!mem) return nullptr;
+        bmp = CreateCompatibleBitmap(ref, w, h);
+        if (!bmp) { DeleteDC(mem); mem = nullptr; return nullptr; }
+        oldBmp = (HBITMAP)SelectObject(mem, bmp);
+        bw = w; bh = h;
+    }
+    return mem;
+}
+
+void freeBackBuffer(HDC& mem, HBITMAP& bmp, HBITMAP& oldBmp) {
+    if (mem) {
+        if (oldBmp) SelectObject(mem, oldBmp);
+        DeleteDC(mem);
+        mem = nullptr;
+    }
+    if (bmp) { DeleteObject(bmp); bmp = nullptr; }
+    oldBmp = nullptr;
+}
+
+void countTextStats(const std::wstring& text, int& words, int& chars) {
+    words = 0; chars = 0;
+    bool inWord = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        wchar_t c = text[i];
+        if (c == L'\r' || c == L'\n') {
+            inWord = false;
+            if (c == L'\r' && i + 1 < text.size() && text[i + 1] == L'\n') ++i;
+            continue;
+        }
+        ++chars;
+        bool ws = (c == L' ' || c == L'\t');
+        if (!ws && !inWord) { ++words; inWord = true; }
+        else if (ws) inWord = false;
+    }
+}
+
 
 void addMenuItem(HMENU menu, UINT id, const wchar_t* text) {
     AppendMenuW(menu, MF_STRING, id, text);
@@ -460,6 +511,7 @@ LRESULT CALLBACK PreviewSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 void drawEditPlaceholder(HWND h, const wchar_t* text) {
     if (!g_darkMode || GetWindowTextLengthW(h) != 0 || GetFocus() == h) return;
     HDC dc = GetDC(h);
+    if (!dc) return;
     RECT rc;
     GetClientRect(h, &rc);
     HFONT font = (HFONT)SendMessageW(h, WM_GETFONT, 0, 0);
@@ -553,6 +605,9 @@ LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 if (i >= 0 && i < (int)app->items.size()) {
                     if (pt.x < 36 && app->items[i].isTodo && app->items[i].deletedTime == 0) {
                         app->commitEditor(false);
+                        // Keep the list selection in sync when the checkbox belongs to another note.
+                        app->currentNoteId = app->items[i].id;
+                        SendMessageW(h, LB_SETCURSEL, i, 0);
                         app->toggleTodoCompleted(app->items[i].id);
                         return 0;
                     }
@@ -568,20 +623,18 @@ LRESULT CALLBACK NoteListSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            BOOL outside = FALSE;
             LRESULT idx = SendMessageW(h, LB_ITEMFROMPOINT, 0, MAKELPARAM(pt.x, pt.y));
             int item = HIWORD(idx) ? -1 : (int)LOWORD(idx);
             if (item != app->listHover) { app->listHover = item; InvalidateRect(h, nullptr, FALSE); }
-            if (!app->mouseTracking) {
+            if (!app->listMouseTracking) {
                 TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, h, 0 };
                 TrackMouseEvent(&tme);
-                app->mouseTracking = true;
+                app->listMouseTracking = true;
             }
-            (void)outside;
             break;
         }
         case WM_MOUSELEAVE:
-            app->mouseTracking = false;
+            app->listMouseTracking = false;
             if (app->listHover != -1) { app->listHover = -1; InvalidateRect(h, nullptr, FALSE); }
             break;
         case WM_LBUTTONUP:
@@ -738,15 +791,15 @@ LRESULT CALLBACK SidebarSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
             if (hit != app->sidebarHover) { app->sidebarHover = hit; InvalidateRect(h, nullptr, FALSE); }
-            if (!app->mouseTracking) {
+            if (!app->sidebarMouseTracking) {
                 TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, h, 0 };
                 TrackMouseEvent(&tme);
-                app->mouseTracking = true;
+                app->sidebarMouseTracking = true;
             }
             break;
         }
         case WM_MOUSELEAVE:
-            app->mouseTracking = false;
+            app->sidebarMouseTracking = false;
             if (app->sidebarHover != -1 || app->sidebarToggleHover) {
                 app->sidebarHover = -1;
                 app->sidebarToggleHover = false;
@@ -803,8 +856,8 @@ void centerWindow(HWND hwnd, HWND owner, int w, int h) {
 
 HFONT makeFont(int pt, bool bold) {
     HDC dc = GetDC(nullptr);
-    int dpi = GetDeviceCaps(dc, LOGPIXELSY);
-    ReleaseDC(nullptr, dc);
+    int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
+    if (dc) ReleaseDC(nullptr, dc);
     LOGFONTW lf = {};
     lf.lfHeight = -MulDiv(pt, dpi, 72);
     lf.lfWeight = bold ? FW_BOLD : FW_NORMAL;
@@ -1003,6 +1056,8 @@ void JopApp::shutdown() {
     if (brushGutter) { DeleteObject(brushGutter); brushGutter = nullptr; }
     if (brushSearch) { DeleteObject(brushSearch); brushSearch = nullptr; }
     if (brushPanel) { DeleteObject(brushPanel); brushPanel = nullptr; }
+    freeBackBuffer(mainMemDC, mainBmp, mainOldBmp);
+    freeBackBuffer(sideMemDC, sideBmp, sideOldBmp);
     store.close();
 }
 
@@ -1046,10 +1101,12 @@ void JopApp::loadSettings() {
     sidebarCollapsed = store.getIntSetting(L"ui.sidebarCollapsed", 0) != 0;
     listCollapsed = store.getIntSetting(L"ui.listCollapsed", 0) != 0;
     darkMode = store.getIntSetting(L"ui.darkMode", 0) != 0;
+    girlMode = !darkMode && store.getIntSetting(L"ui.girlMode", 0) != 0;
     showLineNumbers = store.getIntSetting(L"editor.lineNumbers", 1) != 0;
     showStatusPosition = store.getIntSetting(L"ui.statusPosition", 1) != 0;
     showStatusCounts = store.getIntSetting(L"ui.statusCounts", 1) != 0;
     g_darkMode = darkMode;
+    g_girlMode = girlMode;
     distractionFreeColor = store.getIntSetting(L"ui.distractionFreeColor", 1);
     if (distractionFreeColor < 0 || distractionFreeColor >= kDfColorCount) distractionFreeColor = 1;
 }
@@ -1188,30 +1245,35 @@ void JopApp::unloadFonts() {
 }
 
 void JopApp::applyFonts() {
-    if (hfEditor) { DeleteObject(hfEditor); hfEditor = nullptr; }
-    if (editor) {
-        HDC dc = GetDC(editor);
-        int dpi = GetDeviceCaps(dc, LOGPIXELSY);
-        ReleaseDC(editor, dc);
-        LOGFONTW lf = {};
-        lf.lfHeight = -MulDiv(editorFontSize, dpi, 72);
-        lf.lfWeight = FW_NORMAL;
-        lf.lfCharSet = DEFAULT_CHARSET;
-        lf.lfQuality = CLEARTYPE_QUALITY;
-        wcscpy(lf.lfFaceName, L"Consolas");
-        HFONT test = CreateFontIndirectW(&lf);
-        HDC hdc = GetDC(nullptr);
+    if (!editor) return;
+    HDC dc = GetDC(editor);
+    int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
+    if (dc) ReleaseDC(editor, dc);
+    LOGFONTW lf = {};
+    lf.lfHeight = -MulDiv(editorFontSize, dpi, 72);
+    lf.lfWeight = FW_NORMAL;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfQuality = CLEARTYPE_QUALITY;
+    wcscpy(lf.lfFaceName, L"Consolas");
+    HFONT test = CreateFontIndirectW(&lf);
+    wchar_t face[LF_FACESIZE] = {};
+    HDC hdc = GetDC(nullptr);
+    if (hdc) {
         HFONT old = (HFONT)SelectObject(hdc, test);
-        wchar_t face[LF_FACESIZE] = {};
         GetTextFaceW(hdc, LF_FACESIZE, face);
         SelectObject(hdc, old);
         ReleaseDC(nullptr, hdc);
-        DeleteObject(test);
-        if (_wcsicmp(face, L"Consolas") != 0) wcscpy(lf.lfFaceName, L"Courier New");
-        editorFace = lf.lfFaceName;
-        hfEditor = CreateFontIndirectW(&lf);
-        SendMessageW(editor, WM_SETFONT, (WPARAM)hfEditor, TRUE);
     }
+    DeleteObject(test);
+    if (_wcsicmp(face, L"Consolas") != 0) wcscpy(lf.lfFaceName, L"Courier New");
+    HFONT newFont = CreateFontIndirectW(&lf);
+    if (!newFont) return;
+    editorFace = lf.lfFaceName;
+    // Install the new font before deleting the old one, which the editor still selects.
+    HFONT oldFont = hfEditor;
+    hfEditor = newFont;
+    SendMessageW(editor, WM_SETFONT, (WPARAM)hfEditor, TRUE);
+    if (oldFont) DeleteObject(oldFont);
 }
 
 void JopApp::zoomView(int step) {
@@ -1249,9 +1311,7 @@ void JopApp::zoomView(int step) {
 
 int JopApp::lineNumberGutterWidth() const {
     if (!editor || !showLineNumbers) return 0;
-    int lines = 0;
-    if (lineStartsValid && !lineStarts.empty()) lines = (int)lineStarts.size();
-    else lines = (int)SendMessageW(editor, EM_GETLINECOUNT, 0, 0);
+    int lines = (int)SendMessageW(editor, EM_GETLINECOUNT, 0, 0);
     lines = std::max(1, lines);
     int digits = 1;
     while (lines >= 10) { lines /= 10; ++digits; }
@@ -1271,28 +1331,11 @@ int JopApp::lineNumberGutterWidth() const {
     return std::max(36, std::min(96, w));
 }
 
-void JopApp::ensureLineStarts() {
-    if (lineStartsValid) return;
-    lineStarts.clear();
-    lineStarts.push_back(0);
-    editorWordCount = 0;
-    editorCharCount = 0;
-    bool inWord = false;
+void JopApp::ensureTextCounts() {
+    if (textCountsValid) return;
     std::wstring text = editor ? getRichDocText(editor) : L"";
-    for (size_t i = 0; i < text.size(); ++i) {
-        wchar_t c = text[i];
-        if (c == L'\r' || c == L'\n') {
-            inWord = false;
-            if (c == L'\r' && i + 1 < text.size() && text[i + 1] == L'\n') ++i;
-            lineStarts.push_back((long)(i + 1));
-            continue;
-        }
-        ++editorCharCount;
-        bool ws = (c == L' ' || c == L'\t');
-        if (!ws && !inWord) { ++editorWordCount; inWord = true; }
-        else if (ws) inWord = false;
-    }
-    lineStartsValid = true;
+    countTextStats(text, editorWordCount, editorCharCount);
+    textCountsValid = true;
 }
 
 void JopApp::paintLineNumbers(HDC dc) {
@@ -1301,13 +1344,10 @@ void JopApp::paintLineNumbers(HDC dc) {
     GetClientRect(lineNumbers, &rc);
     FillRect(dc, &rc, brushGutter ? brushGutter : (brushWhite ? brushWhite : (HBRUSH)GetStockObject(WHITE_BRUSH)));
     if (editor && hasNote) {
-        ensureLineStarts();
-        if (!lineStarts.empty()) {
+        int lineCount = (int)SendMessageW(editor, EM_GETLINECOUNT, 0, 0);
+        if (lineCount > 0) {
             int firstVis = (int)SendMessageW(editor, EM_GETFIRSTVISIBLELINE, 0, 0);
-            long firstChar = (long)SendMessageW(editor, EM_LINEINDEX, (WPARAM)firstVis, 0);
-            if (firstChar < 0) firstChar = 0;
-            auto it = std::upper_bound(lineStarts.begin(), lineStarts.end(), firstChar);
-            size_t startIdx = (it == lineStarts.begin()) ? 0 : (size_t)(it - lineStarts.begin() - 1);
+            firstVis = std::max(0, firstVis);
             HFONT oldFont = (HFONT)SelectObject(dc, hfEditor ? hfEditor : (HFONT)GetStockObject(DEFAULT_GUI_FONT));
             TEXTMETRICW tm = {};
             GetTextMetricsW(dc, &tm);
@@ -1315,14 +1355,18 @@ void JopApp::paintLineNumbers(HDC dc) {
             if (lineH <= 0) lineH = 16;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, CL_MUTED);
-            for (size_t i = startIdx; i < lineStarts.size(); ++i) {
-                LRESULT pos = SendMessageW(editor, EM_POSFROMCHAR, (WPARAM)lineStarts[i], 0);
+            // Ask RichEdit for only the visible line positions instead of
+            // scanning the whole note text for line start offsets.
+            for (int line = firstVis; line < lineCount; ++line) {
+                long charIdx = (long)SendMessageW(editor, EM_LINEINDEX, (WPARAM)line, 0);
+                if (charIdx < 0) break;
+                LRESULT pos = SendMessageW(editor, EM_POSFROMCHAR, (WPARAM)charIdx, 0);
                 if (pos == -1) continue;
                 int y = (int)(short)HIWORD(pos);
                 if (y > (int)rc.bottom) break;
                 if (y + lineH < 0) continue;
                 RECT nr = { rc.left + 4, y, rc.right - 9, y + lineH };
-                std::wstring num = std::to_wstring((long long)i + 1);
+                std::wstring num = std::to_wstring((long long)line + 1);
                 DrawTextW(dc, num.c_str(), (int)num.size(), &nr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
             SelectObject(dc, oldFont);
@@ -1474,7 +1518,7 @@ void JopApp::applyMarkdownStyles(bool full) {
     base.crTextColor = CL_TEXT;
     wcscpy(base.szFaceName, uiFace.c_str());
     base.bCharSet = DEFAULT_CHARSET;
-    if (full) {
+    if (full || (rangeStart == 0 && rangeEnd == text.size())) {
         SendMessageW(editor, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&base);
     } else if (rangeEnd > rangeStart) {
         CHARRANGE baseRange = { (long)rangeStart, (long)rangeEnd };
@@ -1519,11 +1563,11 @@ void JopApp::applyMarkdownStyles(bool full) {
             else ++next;
         }
         long a = (long)pos, b = (long)end;
-        std::wstring line = text.substr(pos, end - pos);
+        std::wstring_view line(text.data() + pos, end - pos);
         size_t lead = 0;
         while (lead < line.size() && (line[lead] == L' ' || line[lead] == L'\t')) ++lead;
         if (lead < line.size()) {
-            std::wstring tr = line.substr(lead);
+            std::wstring_view tr = line.substr(lead);
             bool fence = isFenceLineAt(text, pos, end);
             if (inFence || fence) {
                 if (codeStart == std::wstring::npos) codeStart = pos;
@@ -1588,7 +1632,7 @@ void JopApp::applyMarkdownStyles(bool full) {
                                 }
                             }
                             if ((c == L'*' || c == L'_' || c == L'~') && i + 1 < line.size() && line[i + 1] == c) {
-                                std::wstring delim(2, c);
+                                wchar_t delim[3] = { c, c, 0 };
                                 size_t close = line.find(delim, i + 2);
                                 if (close != std::wstring::npos && close > i + 2) {
                                     if (c == L'~') setRange(a + (long)i + 2, a + (long)close, CFM_STRIKEOUT, CFE_STRIKEOUT, nullptr, 0, 0);
@@ -1641,7 +1685,7 @@ void JopApp::applyMarkdownStyles(bool full) {
         undoDoc->Undo(tomResume, nullptr);
         undoDoc->Release();
     }
-    styledText = text;
+    styledText = std::move(text);
     styledTextValid = true;
     InvalidateRect(editor, nullptr, FALSE);
     if (lineNumbers) InvalidateRect(lineNumbers, nullptr, FALSE);
@@ -1650,7 +1694,7 @@ void JopApp::applyMarkdownStyles(bool full) {
 
 COLORREF JopApp::distractionFreeBackground() const {
     if (distractionFreeColor > 0 && distractionFreeColor < kDfColorCount) return kDfColors[distractionFreeColor].rgb;
-    return darkMode ? RGB(24, 26, 31) : RGB(238, 240, 244);
+    return darkMode ? RGB(24, 26, 31) : (girlMode ? RGB(255, 238, 246) : RGB(238, 240, 244));
 }
 
 void JopApp::setDistractionFreeColor(int index) {
@@ -1662,6 +1706,10 @@ void JopApp::setDistractionFreeColor(int index) {
 
 void JopApp::applyTheme() {
     g_darkMode = darkMode;
+    g_girlMode = girlMode;
+    themeBg = CL_WHITE;
+    themeText = CL_TEXT;
+    themeInput = CL_INPUT;
     if (brushWhite) { DeleteObject(brushWhite); brushWhite = nullptr; }
     if (brushGutter) { DeleteObject(brushGutter); brushGutter = nullptr; }
     if (brushSearch) { DeleteObject(brushSearch); brushSearch = nullptr; }
@@ -1690,16 +1738,41 @@ void JopApp::applyTheme() {
     if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
 }
 
-void JopApp::toggleDarkMode() {
-    darkMode = !darkMode;
-    store.setIntSetting(L"ui.darkMode", darkMode ? 1 : 0);
+void JopApp::refreshThemeViews() {
     applyTheme();
     previewDirty = true;
     lastRenderedRtf.clear();
     if (hasNote && layoutMode == 1) renderPreview();
     layoutChildren();
     InvalidateRect(hwnd, nullptr, FALSE);
+    if (hwnd) DrawMenuBar(hwnd);
+}
+
+void JopApp::toggleDarkMode() {
+    darkMode = !darkMode;
+    girlMode = false;
+    store.setIntSetting(L"ui.darkMode", darkMode ? 1 : 0);
+    store.setIntSetting(L"ui.girlMode", 0);
+    refreshThemeViews();
     showToast(darkMode ? L"Dark mode is on." : L"Light mode is on.", 1800);
+}
+
+void JopApp::setLightMode() {
+    if (!darkMode && !girlMode) return;
+    darkMode = false;
+    girlMode = false;
+    store.setIntSetting(L"ui.darkMode", 0);
+    store.setIntSetting(L"ui.girlMode", 0);
+    refreshThemeViews();
+    showToast(L"Light mode is on.", 1800);
+}
+
+void JopApp::toggleGirlMode() {
+    girlMode = !girlMode;
+    if (girlMode) darkMode = false;
+    store.setIntSetting(L"ui.girlMode", girlMode ? 1 : 0);
+    store.setIntSetting(L"ui.darkMode", darkMode ? 1 : 0);
+    refreshThemeViews();
 }
 
 void JopApp::applySettings() {
@@ -1739,7 +1812,7 @@ Layout JopApp::getLayout() const {
         int gw = lineNumberGutterWidth();
         if (gw <= 0) return;
         L.lineGutter = { L.editor.left, L.editor.top, L.editor.left + gw, L.editor.bottom };
-        L.editor.left += gw + 8;
+        L.editor.left += gw + GUTTER_MARGIN;
     };
     GetClientRect(hwnd, &L.client);
     int w = L.client.right, h = L.client.bottom;
@@ -1988,7 +2061,9 @@ void JopApp::setDistractionFree(bool on) {
         savedPlacement.length = sizeof(savedPlacement);
         hasSavedPlacement = GetWindowPlacement(hwnd, &savedPlacement) != FALSE;
         distractionFree = true;
+        HMENU oldMenu = GetMenu(hwnd);
         SetMenu(hwnd, nullptr);
+        if (oldMenu) DestroyMenu(oldMenu);
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         style &= ~(LONG_PTR)WS_OVERLAPPEDWINDOW;
         style |= WS_POPUP | WS_CLIPCHILDREN;
@@ -2006,7 +2081,10 @@ void JopApp::setDistractionFree(bool on) {
         style &= ~(LONG_PTR)WS_POPUP;
         style |= WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
         SetWindowLongPtrW(hwnd, GWL_STYLE, style);
-        if (HMENU menu = buildMainMenu()) SetMenu(hwnd, menu);
+        HMENU newMenu = buildMainMenu();
+        HMENU oldMenu = GetMenu(hwnd);
+        SetMenu(hwnd, newMenu);
+        if (oldMenu && oldMenu != newMenu) DestroyMenu(oldMenu);
         DrawMenuBar(hwnd);
         if (hasSavedPlacement) {
             savedPlacement.length = sizeof(savedPlacement);
@@ -2064,9 +2142,8 @@ bool JopApp::restoreBackupFrom(const std::wstring& path, std::wstring* err) {
 void JopApp::paint(HDC hdc) {
     RECT rc; GetClientRect(hwnd, &rc);
     int w = rc.right, h = rc.bottom;
-    HDC mem = CreateCompatibleDC(hdc);
-    HBITMAP bmp = CreateCompatibleBitmap(hdc, std::max(1, w), std::max(1, h));
-    HBITMAP old = (HBITMAP)SelectObject(mem, bmp);
+    HDC mem = acquireBackBuffer(hdc, w, h, mainMemDC, mainBmp, mainOldBmp, mainBmpW, mainBmpH);
+    if (!mem) return;
     {
         Graphics g(mem);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -2125,9 +2202,6 @@ void JopApp::paint(HDC hdc) {
         }
     }
     BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
-    SelectObject(mem, old);
-    DeleteObject(bmp);
-    DeleteDC(mem);
 }
 
 void JopApp::paintTopbar(Graphics& g, const Layout& L) {
@@ -2247,21 +2321,21 @@ void JopApp::paintStatus(Graphics& g, const Layout& L) {
         right += part;
     };
     if (hasNote && (showStatusPosition || showStatusCounts)) {
-        ensureLineStarts();
         if (showStatusPosition) {
             int line = 1, col = 1;
-            if (editor && !lineStarts.empty()) {
+            if (editor) {
                 CHARRANGE sel = {};
                 SendMessageW(editor, EM_EXGETSEL, 0, (LPARAM)&sel);
                 long cp = std::max(0L, sel.cpMax);
-                auto it = std::upper_bound(lineStarts.begin(), lineStarts.end(), cp);
-                size_t idx = it == lineStarts.begin() ? 0 : (size_t)(it - lineStarts.begin() - 1);
-                line = (int)idx + 1;
-                col = (int)(cp - lineStarts[idx]) + 1;
+                long lineIdx = (long)SendMessageW(editor, EM_EXLINEFROMCHAR, 0, cp);
+                long lineStart = (long)SendMessageW(editor, EM_LINEINDEX, (WPARAM)lineIdx, 0);
+                if (lineIdx >= 0) line = (int)lineIdx + 1;
+                if (lineStart >= 0) col = (int)(cp - lineStart) + 1;
             }
             addPart(util::format(L"Ln %d, Col %d", line, col));
         }
         if (showStatusCounts) {
+            ensureTextCounts();
             addPart(util::format(L"%d %s, %d %s", editorWordCount, editorWordCount == 1 ? L"word" : L"words",
                                  editorCharCount, editorCharCount == 1 ? L"character" : L"characters"));
         }
@@ -2336,13 +2410,14 @@ void JopApp::paintEmptyList(HDC dc, const RECT& rc) {
 // ============================================================================
 
 void JopApp::buildSideItems(std::vector<SideItem>& out) const {
-    out.clear();
+    if (sideItemsValid) { out = sideItemsCache; return; }
+    std::vector<SideItem> items;
     int y = 8;
     auto header = [&](const std::wstring& t) {
-        SideItem h; h.kind = SideItem::HeaderOnly; h.title = t; h.y = y; h.h = 32; out.push_back(h); y += 32;
+        SideItem h; h.kind = SideItem::HeaderOnly; h.title = t; h.y = y; h.h = 32; items.push_back(h); y += 32;
     };
     auto row = [&](SideItem::Kind k, const std::wstring& id, const std::wstring& t, int count) {
-        SideItem r; r.kind = k; r.id = id; r.title = t; r.count = count; r.y = y; r.h = 30; out.push_back(r); y += 30;
+        SideItem r; r.kind = k; r.id = id; r.title = t; r.count = count; r.y = y; r.h = 30; items.push_back(r); y += 30;
     };
     Stats st = store.stats();
     header(L"NOTEBOOKS");
@@ -2357,21 +2432,26 @@ void JopApp::buildSideItems(std::vector<SideItem>& out) const {
     for (auto& kv : children) std::sort(kv.second.begin(), kv.second.end(), [](const Folder& a, const Folder& b) { return _wcsicmp(a.title.c_str(), b.title.c_str()) < 0; });
     std::set<std::wstring> known;
     for (const Folder& f : folders) known.insert(f.id);
-    auto kids = [&](const std::wstring& id) { auto it = children.find(id); return it == children.end() ? std::vector<Folder>() : it->second; };
+    auto kids = [&](const std::wstring& id) -> const std::vector<Folder>* {
+        auto it = children.find(id);
+        return it == children.end() ? nullptr : &it->second;
+    };
     std::function<void(const Folder&, int)> walk = [&](const Folder& f, int depth) {
+        const std::vector<Folder>* ch = kids(f.id);
         SideItem r;
         r.kind = SideItem::FolderItem; r.id = f.id; r.title = f.title; r.depth = depth;
         r.count = store.noteCountInFolder(f.id, false);
-        r.hasChildren = !kids(f.id).empty();
+        r.hasChildren = ch && !ch->empty();
         r.expanded = collapsed.find(f.id) == collapsed.end();
-        r.y = y; r.h = 30; out.push_back(r); y += 30;
-        if (r.hasChildren && r.expanded) for (const Folder& c : kids(f.id)) walk(c, depth + 1);
+        r.y = y; r.h = 30; items.push_back(r); y += 30;
+        if (r.hasChildren && r.expanded) for (const Folder& c : *ch) walk(c, depth + 1);
     };
-    auto roots = kids(L"");
+    std::vector<Folder> roots;
+    if (const std::vector<Folder>* rootChildren = kids(L"")) roots = *rootChildren;
     for (const Folder& f : folders) if (!f.parentId.empty() && known.find(f.parentId) == known.end()) roots.push_back(f);
     std::sort(roots.begin(), roots.end(), [](const Folder& a, const Folder& b) { return _wcsicmp(a.title.c_str(), b.title.c_str()) < 0; });
     if (roots.empty()) {
-        SideItem h; h.kind = SideItem::HeaderOnly; h.id = L"hint"; h.title = L"No notebooks yet"; h.y = y; h.h = 28; out.push_back(h); y += 28;
+        SideItem h; h.kind = SideItem::HeaderOnly; h.id = L"hint"; h.title = L"No notebooks yet"; h.y = y; h.h = 28; items.push_back(h); y += 28;
     } else {
         for (const Folder& f : roots) walk(f, 0);
     }
@@ -2382,12 +2462,15 @@ void JopApp::buildSideItems(std::vector<SideItem>& out) const {
     std::map<std::wstring, int> cm;
     for (const auto& p : counts) cm[p.first] = p.second;
     if (tags.empty()) {
-        SideItem h; h.kind = SideItem::HeaderOnly; h.id = L"hint"; h.title = L"No tags yet"; h.y = y; h.h = 28; out.push_back(h); y += 28;
+        SideItem h; h.kind = SideItem::HeaderOnly; h.id = L"hint"; h.title = L"No tags yet"; h.y = y; h.h = 28; items.push_back(h); y += 28;
     } else {
         for (const Tag& t : tags) row(SideItem::TagItem, t.id, t.title, cm[t.id]);
     }
     y += 10;
-    SideItem end; end.kind = SideItem::HeaderOnly; end.id = L"end"; end.y = y; end.h = 0; out.push_back(end);
+    SideItem end; end.kind = SideItem::HeaderOnly; end.id = L"end"; end.y = y; end.h = 0; items.push_back(end);
+    sideItemsCache = items;
+    sideItemsValid = true;
+    out.swap(items);
 }
 
 int JopApp::sidebarContentHeight() const {
@@ -2416,9 +2499,8 @@ static bool sideItemSelected(const JopApp* app, const SideItem& it) {
 
 void JopApp::paintSidebar(HWND h, HDC hdc) {
     RECT rc; GetClientRect(h, &rc);
-    HDC mem = CreateCompatibleDC(hdc);
-    HBITMAP bmp = CreateCompatibleBitmap(hdc, std::max(1, (int)rc.right), std::max(1, (int)rc.bottom));
-    HBITMAP old = (HBITMAP)SelectObject(mem, bmp);
+    HDC mem = acquireBackBuffer(hdc, (int)rc.right, (int)rc.bottom, sideMemDC, sideBmp, sideOldBmp, sideBmpW, sideBmpH);
+    if (!mem) return;
     {
         Graphics g(mem);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -2430,9 +2512,6 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
             iconChevronSide(g, rw / 2.0f, 19.0f, 4.0f, false, GC(sidebarToggleHover ? CL_ACCENT_DARK : CL_MUTED));
             iconNotebook(g, RectF(((float)rw - 16.0f) / 2.0f, 44.0f, 16.0f, 15.0f), GC(CL_MUTED), false);
             BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
-            SelectObject(mem, old);
-            DeleteObject(bmp);
-            DeleteDC(mem);
             return;
         }
         std::vector<SideItem> list;
@@ -2465,7 +2544,7 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
                     iconChevron(g, (float)base + 7.0f, (float)y + 15.0f, 3.4f, exp, muted);
                 }
                 RectF ib((float)base + 16.0f, (float)y + 8.0f, 16.0f, 15.0f);
-                iconNotebook(g, ib, selected ? GC(CL_ACCENT) : (g_darkMode ? Color(255, 120, 150, 190) : Color(255, 96, 125, 170)), true);
+                iconNotebook(g, ib, selected ? GC(CL_ACCENT) : (g_darkMode ? Color(255, 120, 150, 190) : (g_girlMode ? Color(255, 147, 72, 190) : Color(255, 96, 125, 170))), true);
                 txt(g, it.title, selected ? fBodyBold : fBody, RectF((float)base + 38.0f, (float)y, (float)w - (base + 76), (float)it.h), fg, 0, true, true);
             } else if (it.kind == SideItem::TagItem) {
                 txt(g, L"#", fBodyBold, RectF(13.0f, (float)y, 16.0f, (float)it.h), muted, 1, false, true);
@@ -2482,11 +2561,11 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
                 txt(g, util::format(L"%d", it.count), fTiny, RectF((float)w - 40.0f, (float)y, 26.0f, (float)it.h), selected ? GC(CL_ACCENT_DARK) : GC(CL_FAINT), 2, false, true);
             }
         }
-        // Custom scrollbar.
-        int contentH = sidebarContentHeight();
+        // Custom scrollbar. Reuse the built list instead of querying the store again.
+        int contentH = list.empty() ? 0 : list.back().y + list.back().h + 10;
         if (contentH > vh) {
             float trackY = 6.0f, trackH = (float)vh - 12.0f;
-            SolidBrush trackBrush(g_darkMode ? Color(255, 52, 57, 66) : Color(255, 230, 233, 238));
+            SolidBrush trackBrush(g_darkMode ? Color(255, 52, 57, 66) : (g_girlMode ? Color(255, 244, 214, 232) : Color(255, 230, 233, 238)));
             g.FillRectangle(&trackBrush, (float)w - 7.0f, trackY, 3.0f, trackH);
             float thumbH = std::max(24.0f, trackH * (float)vh / (float)contentH);
             float maxScroll = (float)std::max(1, contentH - vh);
@@ -2499,9 +2578,6 @@ void JopApp::paintSidebar(HWND h, HDC hdc) {
         iconChevronSide(g, (tb.left + tb.right) / 2.0f, (tb.top + tb.bottom) / 2.0f, 4.0f, true, GC(sidebarToggleHover ? CL_ACCENT_DARK : CL_MUTED));
     }
     BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
-    SelectObject(mem, old);
-    DeleteObject(bmp);
-    DeleteDC(mem);
 }
 
 void JopApp::onSidebarClick(int x, int y, bool rightButton) {
@@ -2536,6 +2612,7 @@ void JopApp::onSidebarClick(int x, int y, bool rightButton) {
         if (x >= base - 2 && x <= base + 18) {
             if (collapsed.count(hit->id)) collapsed.erase(hit->id);
             else collapsed.insert(hit->id);
+            sideItemsValid = false;
             InvalidateRect(sidebar, nullptr, FALSE);
             return;
         }
@@ -2685,7 +2762,7 @@ void JopApp::paintNoteRow(HWND h, const DRAWITEMSTRUCT* dis) {
     txt(g, title, fNoteTitle, RectF(titleX, r.Y + 9.0f, right - titleX - 16.0f, 22.0f), titleCol, 0, true, true);
 
     std::wstring ex = n.body.empty() ? L"No additional text" : md::excerpt(n.body, 240);
-    Color selSub = g_darkMode ? Color(255, 203, 213, 225) : Color(255, 71, 93, 122);
+    Color selSub = g_darkMode ? Color(255, 203, 213, 225) : (g_girlMode ? Color(255, 112, 60, 102) : Color(255, 71, 93, 122));
     Color exCol = selected ? selSub : GC(CL_MUTED);
     txt(g, ex, fSmall, RectF(x, r.Y + 32.0f, right - x, 34.0f), exCol, 0, true, false, true, 2);
 
@@ -2719,6 +2796,7 @@ std::vector<std::pair<RECT, std::wstring>> JopApp::tagChipRects(const Layout& L,
     if (addRect) *addRect = {};
     if (!hasNote) return out;
     HDC dc = GetDC(hwnd);
+    if (!dc) return out;
     Graphics g(dc);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     int x = L.tagRow.left;
@@ -2770,15 +2848,13 @@ void JopApp::paintNoteHeader(Graphics& g, const Layout& L) {
         bool fav = currentNote.favorite;
         bool hovStar = PtInRect(&L.starButton, mouse) != FALSE;
         if (hovStar) fillRound(g, RectF((float)L.starButton.left, (float)L.starButton.top, 30, 28), 6.0f, GC(CL_HOVER));
-        iconStar(g, (float)(L.starButton.left + L.starButton.right) / 2.0f, (float)(L.starButton.top + L.starButton.bottom) / 2.0f, 7.6f, fav ? GC(CL_FAV) : GC(fav ? CL_FAV : CL_MUTED), fav);
+        iconStar(g, (float)(L.starButton.left + L.starButton.right) / 2.0f, (float)(L.starButton.top + L.starButton.bottom) / 2.0f, 7.6f, GC(fav ? CL_FAV : CL_MUTED), fav);
 
         bool hovTodo = PtInRect(&L.todoButton, mouse) != FALSE;
         if (hovTodo) fillRound(g, RectF((float)L.todoButton.left, (float)L.todoButton.top, 30, 28), 6.0f, GC(CL_HOVER));
         bool isTodo = currentNote.isTodo;
         bool done = currentNote.todoCompleted > 0;
-        Color todoCol = isTodo ? GC(CL_ACCENT) : GC(CL_FAINT);
         iconCheckSquare(g, (float)(L.todoButton.left + L.todoButton.right) / 2.0f - 8.0f, (float)(L.todoButton.top + L.todoButton.bottom) / 2.0f - 8.0f, 16.0f, done, isTodo, CL_ACCENT, CL_FAINT);
-        (void)todoCol;
 
         bool hovMore = PtInRect(&L.moreButton, mouse) != FALSE;
         if (hovMore) fillRound(g, RectF((float)L.moreButton.left, (float)L.moreButton.top, 30, 28), 6.0f, GC(CL_HOVER));
@@ -2947,6 +3023,7 @@ std::wstring JopApp::currentViewTitle() const {
 void JopApp::refreshSidebar() {
     folders = store.folders();
     tags = store.tags();
+    sideItemsValid = false;
     if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
 }
 
@@ -3049,9 +3126,14 @@ void JopApp::clearSelectedNote() {
     dirty = false;
     previewDirty = true;
     previewLinks.clear();
+    lastRenderedRtf.clear();
+    styledText.clear();
+    styledTextValid = false;
     if (titleEdit) SetWindowTextW(titleEdit, L"");
     if (editor) SetWindowTextW(editor, L"");
-    lineStartsValid = false;
+    textCountsValid = false;
+    editorWordCount = 0;
+    editorCharCount = 0;
     loading = false;
     layoutChildren();
     updateWindowTitle();
@@ -3129,7 +3211,7 @@ void JopApp::renderPreview() {
     bool ok = loadRtf(preview, rtf, true);
     previewLinks = applyPreviewLinks(preview, links);
     if (!ok) util::logLine(util::format(L"renderPreview: RTF load failed (rtfLen=%d, chars=%d)", (int)rtf.size(), (int)SendMessageW(preview, WM_GETTEXTLENGTH, 0, 0)));
-    lastRenderedRtf = rtf;
+    lastRenderedRtf = std::move(rtf);
     previewDirty = false;
     loading = false;
 }
@@ -3149,18 +3231,24 @@ void JopApp::loadNote(const std::wstring& id) {
     }
     if (editor) {
         std::wstring text = toCrlf(n.body);
+        SendMessageW(editor, WM_SETREDRAW, FALSE, 0);
         SetWindowTextW(editor, text.c_str());
-        lineStartsValid = false;
+        textCountsValid = false;
+        countTextStats(n.body, editorWordCount, editorCharCount);
+        textCountsValid = true;
         SendMessageW(editor, EM_SETREADONLY, n.deletedTime > 0 ? TRUE : FALSE, 0);
-        applyEditorColors();
+        if (layoutMode != 2) applyEditorColors();
         SendMessageW(editor, EM_EMPTYUNDOBUFFER, 0, 0);
         SendMessageW(editor, EM_SETMODIFY, FALSE, 0);
         CHARRANGE cr = { 0, 0 };
         SendMessageW(editor, EM_EXSETSEL, 0, (LPARAM)&cr);
         SendMessageW(editor, WM_VSCROLL, SB_TOP, 0);
+        SendMessageW(editor, WM_SETREDRAW, TRUE, 0);
     }
     previewDirty = true;
     lastRenderedRtf.clear();
+    styledText.clear();
+    styledTextValid = false;
     loading = false;
     if (layoutMode == 1) renderPreview();
     else previewDirty = true;
@@ -3186,16 +3274,20 @@ bool JopApp::commitEditor(bool renderNow) {
         return true;
     }
     bool bodyChanged = body != currentNote.body;
-    currentNote.title = title;
-    currentNote.body = body;
-    if (!store.updateNote(currentNote, true)) {
+    Note updated = currentNote;
+    updated.title = title;
+    updated.body = body;
+    if (!store.updateNote(updated, true)) {
         showToast(L"Could not save the note. Check the log for details.", 5000);
         return false;
     }
+    currentNote = updated;
     dirty = false;
     updateNoteListItem();
     if (bodyChanged) previewDirty = true;
-    if (renderNow || layoutMode == 1) renderPreview();
+    // Only Split view shows the preview; rebuilding a hidden RichEdit preview
+    // makes saving a large note very slow.
+    if (layoutMode == 1) renderPreview();
     updateWindowTitle();
     InvalidateRect(hwnd, nullptr, FALSE);
     if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
@@ -3205,7 +3297,7 @@ bool JopApp::commitEditor(bool renderNow) {
 void JopApp::handleEditorChange() {
     if (loading || applyingStyles || !hasNote || currentNote.deletedTime > 0) return;
     dirty = true;
-    lineStartsValid = false;
+    textCountsValid = false;
     if (showStatusPosition || showStatusCounts) invalidateStatus();
     if (lineNumbers && showLineNumbers) {
         if (lineNumberGutterWidth() != lineGutterWidth) layoutChildren();
@@ -3596,6 +3688,7 @@ HMENU JopApp::buildMainMenu() const {
     AppendMenuW(viewM, MF_STRING | (showStatusPosition ? MF_CHECKED : 0), CMD_TOGGLE_STATUS_POSITION, L"Status bar: line and column");
     AppendMenuW(viewM, MF_STRING | (showStatusCounts ? MF_CHECKED : 0), CMD_TOGGLE_STATUS_COUNTS, L"Status bar: word and character counts");
     AppendMenuW(viewM, MF_STRING | (distractionFree ? MF_CHECKED : 0), CMD_DISTRACTION_FREE, L"Distraction-free mode\tF11");
+    AppendMenuW(viewM, MF_STRING | (!darkMode ? MF_CHECKED : 0), CMD_SET_LIGHT_MODE, L"Light mode");
     AppendMenuW(viewM, MF_STRING | (darkMode ? MF_CHECKED : 0), CMD_TOGGLE_DARK_MODE, L"Dark mode\tCtrl+Shift+M");
     HMENU dfColorMenu = CreatePopupMenu();
     for (int i = 0; i < kDfColorCount; ++i) {
@@ -3662,6 +3755,7 @@ void JopApp::openHelp() {
             fn(hwnd, path.c_str(), 0, 0);
             return;
         }
+        FreeLibrary(hh);
     }
     ShellExecuteW(hwnd, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
@@ -3775,10 +3869,6 @@ void JopApp::formatWrap(const std::wstring& prefix, const std::wstring& suffix, 
     // Use the editor's actual line ending style for the inserted text.
     all = toCrlf(all);
     insertAtSelection(all, empty ? (int)prefix.size() : -1, empty ? (int)inner.size() : 0);
-    if (empty) {
-        // The first inserted line starts at the old caret position; compensate if the
-        // caret was not at a selection end.
-    }
     handleEditorChange();
 }
 
@@ -3792,14 +3882,16 @@ void JopApp::formatLinePrefix(const std::wstring& prefix) {
     int lastPos = pos2 > pos1 ? pos2 - 1 : pos1;
     int lastLine = (int)SendMessageW(editor, EM_LINEFROMCHAR, lastPos, 0);
     int start = (int)SendMessageW(editor, EM_LINEINDEX, firstLine, 0);
+    if (start < 0) return;
     int end;
     if (lastLine > firstLine) {
         int li = (int)SendMessageW(editor, EM_LINEINDEX, lastLine, 0);
+        if (li < 0) return;
         end = li + (int)SendMessageW(editor, EM_LINELENGTH, li, 0);
     } else {
         end = start + (int)SendMessageW(editor, EM_LINELENGTH, start, 0);
     }
-    if (start < 0 || end < start) return;
+    if (end < start) return;
     std::wstring text((size_t)(end - start) + 2, L'\0');
     TEXTRANGE tr;
     tr.chrg.cpMin = start; tr.chrg.cpMax = end; tr.lpstrText = &text[0];
@@ -3983,6 +4075,8 @@ void JopApp::executeCommand(int cmd) {
         case CMD_LAYOUT_STYLED: setLayoutMode(2); break;
         case CMD_DISTRACTION_FREE: toggleDistractionFree(); break;
         case CMD_TOGGLE_DARK_MODE: toggleDarkMode(); break;
+        case CMD_SET_LIGHT_MODE: setLightMode(); break;
+        case CMD_TOGGLE_GIRL_MODE: toggleGirlMode(); break;
         case CMD_ZOOM_IN: zoomView(1); break;
         case CMD_ZOOM_OUT: zoomView(-1); break;
         case CMD_ZOOM_RESET: zoomView(0); break;

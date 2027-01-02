@@ -69,7 +69,7 @@ std::wstring idFromItemFile(const std::wstring& name) {
     return isHex32(id) ? id : L"";
 }
 
-std::wstring normalizeLf(std::wstring s) {
+std::wstring normalizeLf(const std::wstring& s) {
     std::wstring out;
     out.reserve(s.size());
     for (size_t i = 0; i < s.size(); ++i) {
@@ -459,6 +459,20 @@ struct HttpUrl {
     int port = 80;
 };
 
+// Parse an explicit URL port. Returns false for empty, non-numeric or out-of-range ports.
+bool parsePort(const std::wstring& s, int& out) {
+    if (s.empty()) return false;
+    long value = 0;
+    for (wchar_t c : s) {
+        if (c < L'0' || c > L'9') return false;
+        value = value * 10 + (c - L'0');
+        if (value > 65535) return false;
+    }
+    if (value == 0) return false;
+    out = (int)value;
+    return true;
+}
+
 bool parseHttpUrl(const std::wstring& rawUrl, const wchar_t* label, HttpUrl& out, std::wstring& err) {
     std::wstring url = util::trim(rawUrl);
     std::wstring name = label;
@@ -476,18 +490,22 @@ bool parseHttpUrl(const std::wstring& rawUrl, const wchar_t* label, HttpUrl& out
         size_t close = authority.find(L']');
         if (close == std::wstring::npos) { err = name + L" URL has an invalid host."; return false; }
         out.host = authority.substr(1, close - 1);
-        if (close + 1 < authority.size() && authority[close + 1] == L':') out.port = (int)wcstol(authority.c_str() + close + 2, nullptr, 10);
+        if (close + 1 < authority.size()) {
+            if (authority[close + 1] != L':' || !parsePort(authority.substr(close + 2), out.port)) {
+                err = name + L" URL has an invalid port.";
+                return false;
+            }
+        }
     } else {
         size_t colon = authority.rfind(L':');
         if (colon != std::wstring::npos && authority.find(L':') == colon) {
             out.host = authority.substr(0, colon);
-            out.port = (int)wcstol(authority.c_str() + colon + 1, nullptr, 10);
+            if (!parsePort(authority.substr(colon + 1), out.port)) { err = name + L" URL has an invalid port."; return false; }
         } else {
             out.host = authority;
         }
     }
     if (out.host.empty()) { err = name + L" URL has no host name."; return false; }
-    if (out.port == 0) { err = name + L" URL has an invalid port."; return false; }
     std::wstring path;
     if (authEnd != std::wstring::npos) {
         path = rest.substr(authEnd);
@@ -808,24 +826,9 @@ static bool infoSetValue(JsonValue& info, const char* key, const JsonValue& valu
     return true;
 }
 
-bool skipWs(const std::wstring& s, size_t& p) { while (p < s.size() && (s[p] == L' ' || s[p] == L'\t' || s[p] == L'\n' || s[p] == L'\r')) ++p; return p < s.size(); }
-
-bool jsonFindKey(const std::wstring& s, const wchar_t* key, size_t from, size_t& valuePos) {
-    std::wstring pat = L"\"" + std::wstring(key) + L"\"";
-    size_t p = s.find(pat, from);
-    if (p == std::wstring::npos) return false;
-    p += pat.size();
-    skipWs(s, p);
-    if (p >= s.size() || s[p] != L':') return false;
-    ++p;
-    skipWs(s, p);
-    valuePos = p;
-    return p < s.size();
-}
-
-bool parseInfoJson(const std::wstring& raw, TargetInfo& info, JsonValue& outJson, std::wstring& err) {
+bool parseInfoJson(const std::string& raw, TargetInfo& info, JsonValue& outJson, std::wstring& err) {
     std::string perr;
-    JsonValue j = JsonValue::parse(util::narrow(raw), &perr);
+    JsonValue j = JsonValue::parse(raw, &perr);
     if (!j.isObject()) { err = L"info.json is not valid JSON"; return false; }
     const JsonValue* v = j.find("version");
     if (!v || !v->isNumber()) { err = L"info.json has no version field"; return false; }
@@ -846,36 +849,13 @@ bool parseInfoJson(const std::wstring& raw, TargetInfo& info, JsonValue& outJson
 
 // ------------------------------------------------------- Joplin Server target
 
-bool jsonReadString(const std::wstring& s, size_t& p, std::wstring& out) {
-    while (p < s.size() && iswspace(s[p])) ++p;
-    if (p >= s.size() || s[p] != L'"') return false;
-    ++p;
-    out.clear();
-    while (p < s.size()) {
-        wchar_t c = s[p++];
-        if (c == L'"') return true;
-        if (c != L'\\') { out += c; continue; }
-        if (p >= s.size()) return false;
-        wchar_t e = s[p++];
-        if (e == L'n') out += L'\n';
-        else if (e == L'r') out += L'\r';
-        else if (e == L't') out += L'\t';
-        else out += e;
-    }
-    return false;
-}
-
-std::wstring jsonStringField(const std::wstring& raw, const wchar_t* key) {
-    size_t vp = 0;
-    if (!jsonFindKey(raw, key, 0, vp)) return L"";
-    size_t p = vp;
-    std::wstring value;
-    jsonReadString(raw, p, value);
-    return value;
-}
-
 std::wstring apiErrorMessage(const std::string& body) {
-    return jsonStringField(util::widen(body), L"error");
+    JsonValue j = JsonValue::parse(body);
+    const JsonValue* err = j.find("error");
+    if (!err) return L"";
+    if (err->isString()) return util::widen(err->str);
+    if (err->isObject()) return util::widen(err->getString("message"));
+    return L"";
 }
 
 std::wstring httpFailure(const std::wstring& prefix, int status, const std::string& body) {
@@ -885,24 +865,19 @@ std::wstring httpFailure(const std::wstring& prefix, int status, const std::stri
 }
 
 bool parseChildrenPage(const std::string& body, std::vector<std::wstring>& names, std::wstring& cursor) {
-    std::wstring raw = util::widen(body);
     names.clear();
     cursor.clear();
-    size_t i = 0;
-    while (i < raw.size() && iswspace(raw[i])) ++i;
-    if (i >= raw.size() || raw[i] != L'{') return false;
-    size_t pos = 0, vp = 0;
-    while (jsonFindKey(raw, L"name", pos, vp)) {
-        size_t p = vp;
-        std::wstring name;
-        if (jsonReadString(raw, p, name)) names.push_back(name);
-        pos = vp + 1;
+    JsonValue j = JsonValue::parse(body);
+    if (!j.isObject()) return false;
+    if (const JsonValue* items = j.find("items")) {
+        if (items->isArray()) {
+            names.reserve(items->arr.size());
+            for (const auto& item : items->arr) {
+                if (item.isObject()) names.push_back(util::widen(item.getString("name")));
+            }
+        }
     }
-    size_t cp = 0;
-    if (jsonFindKey(raw, L"cursor", cp, vp)) {
-        size_t p = vp;
-        jsonReadString(raw, p, cursor);
-    }
+    cursor = util::widen(j.getString("cursor"));
     return true;
 }
 
@@ -1032,7 +1007,8 @@ private:
             err = httpFailure(L"Joplin Server login failed", r.status, r.body);
             return false;
         }
-        std::wstring id = jsonStringField(util::widen(r.body), L"id");
+        JsonValue loginJson = JsonValue::parse(r.body);
+        std::wstring id = util::widen(loginJson.getString("id"));
         if (id.empty()) { err = L"Joplin Server login failed: the server did not return a session."; return false; }
         sessionId_ = id;
         return true;
@@ -1065,6 +1041,7 @@ private:
 // ------------------------------------------------------- shared HTTP helpers
 
 std::wstring pctEncode(const std::wstring& s, bool keepSlash = false) {
+    static const wchar_t hex[] = L"0123456789ABCDEF";
     std::string u = util::narrow(s);
     std::wstring out;
     out.reserve(u.size() * 3);
@@ -1072,16 +1049,20 @@ std::wstring pctEncode(const std::wstring& s, bool keepSlash = false) {
         if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' || (keepSlash && c == '/')) {
             out += (wchar_t)c;
         } else {
-            out += util::format(L"%%%02X", (unsigned)c);
+            out += L'%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
         }
     }
     return out;
 }
 
 std::string shortBody(const std::string& body, size_t maxLen = 200) {
-    std::string s = body;
+    // Keep only the useful prefix so a large server error body is not copied in full.
+    bool truncated = body.size() > maxLen;
+    std::string s = body.substr(0, maxLen);
     for (char& c : s) if (c == '\r' || c == '\n' || c == '\t') c = ' ';
-    if (s.size() > maxLen) s = s.substr(0, maxLen) + "...";
+    if (truncated) s += "...";
     return s;
 }
 
@@ -1113,17 +1094,19 @@ bool splitFullUrl(const std::wstring& rawUrl, SplitUrl& out) {
         size_t close = authority.find(L']');
         if (close == std::wstring::npos) return false;
         out.host = authority.substr(1, close - 1);
-        if (close + 1 < authority.size() && authority[close + 1] == L':') out.port = (int)wcstol(authority.c_str() + close + 2, nullptr, 10);
+        if (close + 1 < authority.size()) {
+            if (authority[close + 1] != L':' || !parsePort(authority.substr(close + 2), out.port)) return false;
+        }
     } else {
         size_t colon = authority.rfind(L':');
         if (colon != std::wstring::npos && authority.find(L':') == colon) {
             out.host = authority.substr(0, colon);
-            out.port = (int)wcstol(authority.c_str() + colon + 1, nullptr, 10);
+            if (!parsePort(authority.substr(colon + 1), out.port)) return false;
         } else {
             out.host = authority;
         }
     }
-    if (out.host.empty() || out.port == 0) return false;
+    if (out.host.empty()) return false;
     out.path = path;
     return true;
 }
@@ -1182,14 +1165,12 @@ public:
         : bucket_(util::trim(cfg.s3Bucket)), region_(util::trim(cfg.s3Region)),
           accessKey_(util::trim(cfg.s3AccessKey)), secretKey_(util::trim(cfg.s3SecretKey)),
           forcePath_(cfg.s3ForcePathStyle), allowSelfSigned_(cfg.allowSelfSigned) {
-        if (!bucket_.empty() && region_.empty()) region_ = L"us-east-1";
+        if (bucket_.empty()) { ok_ = false; error_ = L"Enter the S3 bucket name."; return; }
+        if (region_.empty()) region_ = L"us-east-1";
         std::wstring endpoint = util::trim(cfg.s3Endpoint);
-        if (endpoint.empty() && !region_.empty()) endpoint = L"https://s3." + region_ + L".amazonaws.com";
-        if (!endpoint.empty()) ok_ = parseHttpUrl(endpoint, L"S3 endpoint", endpoint_, error_);
-        if (ok_) {
-            if (bucket_.empty()) { ok_ = false; error_ = L"Enter the S3 bucket name."; }
-            else if (accessKey_.empty() || secretKey_.empty()) { ok_ = false; error_ = L"Enter the S3 access key and secret key."; }
-        }
+        if (endpoint.empty()) endpoint = L"https://s3." + region_ + L".amazonaws.com";
+        ok_ = parseHttpUrl(endpoint, L"S3 endpoint", endpoint_, error_);
+        if (ok_ && (accessKey_.empty() || secretKey_.empty())) { ok_ = false; error_ = L"Enter the S3 access key and secret key."; }
     }
     bool valid() const { return ok_; }
     const std::wstring& configError() const { return error_; }
@@ -1257,8 +1238,12 @@ public:
             }
             bool truncated = util::lower(xmlField(xml, L"IsTruncated")) == L"true";
             if (!truncated) break;
-            token = xmlField(xml, L"NextContinuationToken");
-            if (token.empty()) break;
+            std::wstring nextToken = xmlField(xml, L"NextContinuationToken");
+            if (nextToken.empty() || nextToken == token) {
+                err = L"S3 returned an invalid list continuation token.";
+                return false;
+            }
+            token = nextToken;
         }
         return true;
     }
@@ -1369,7 +1354,8 @@ public:
         notFound = false; out.clear();
         std::wstring arg = L"Dropbox-API-Arg: {\"path\":" + util::widen(jsonStringLit(L"/" + rel)) + L"}\r\n";
         HttpResp r;
-        if (!apiCall(L"POST", false, L"/2/files/download", arg, nullptr, r, err)) return false;
+        // Dropbox serves file content from the content host, not the API host.
+        if (!apiCall(L"POST", true, L"/2/files/download", arg, nullptr, r, err)) return false;
         if (r.status == 409 && r.body.find("not_found") != std::string::npos) { notFound = true; return true; }
         if (r.status < 200 || r.status >= 300) { err = failure(L"Dropbox download failed for " + rel, r); return false; }
         out.swap(r.body);
@@ -1429,8 +1415,10 @@ public:
             }
             bool more = j.getBool("has_more", false);
             if (!more) break;
-            cursor = util::widen(j.getString("cursor"));
-            if (cursor.empty()) break;
+            std::wstring nextCursor = util::widen(j.getString("cursor"));
+            if (nextCursor.empty()) break;
+            if (nextCursor == cursor) { err = L"Dropbox returned the same list cursor twice."; return false; }
+            cursor = nextCursor;
             first = false;
         }
         return true;
@@ -1438,8 +1426,8 @@ public:
 
 private:
     std::wstring failure(const std::wstring& prefix, const HttpResp& r) const {
-        std::wstring raw = util::widen(r.body);
-        std::wstring summary = jsonStringField(raw, L"error_summary");
+        JsonValue j = JsonValue::parse(r.body);
+        std::wstring summary = util::widen(j.getString("error_summary"));
         if (summary.empty()) summary = util::widen(shortBody(r.body));
         if (summary.empty()) return prefix + L": " + statusText(r.status);
         return prefix + L": " + util::widen(shortBody(util::narrow(summary), 160)) + L" (" + util::format(L"HTTP %lu", (unsigned long)r.status) + L")";
@@ -1543,16 +1531,24 @@ public:
             if (r.status < 200 || r.status >= 300) { err = failure(L"OneDrive upload failed for " + rel, r); return false; }
             return true;
         }
-        // Files of 4 MB or more use an upload session.
+        // Files of 4 MB or more use an upload session. Graph limits each
+        // fragment to 60 MiB, so send 10 MiB pieces in order.
         std::string sessBody = "{\"item\":{\"@microsoft.graph.conflictBehavior\":\"replace\"}}";
         if (!graphCall(L"POST", itemPath + L":/createUploadSession", L"Content-Type: application/json\r\n", &sessBody, r, err)) return false;
         if (r.status < 200 || r.status >= 300) { err = failure(L"OneDrive upload session failed for " + rel, r); return false; }
         JsonValue sj = JsonValue::parse(r.body);
         std::wstring uploadUrl = util::widen(sj.getString("uploadUrl"));
         if (uploadUrl.empty()) { err = L"OneDrive did not return an upload URL."; return false; }
-        std::wstring range = L"Content-Range: bytes 0-" + util::format(L"%d", (int)data.size() - 1) + L"/" + util::format(L"%d", (int)data.size()) + L"\r\nContent-Type: application/octet-stream\r\n";
-        if (!httpRequestUrl(L"PUT", uploadUrl, range, &data, allowSelfSigned_, r, err)) return false;
-        if (r.status < 200 || r.status >= 300) { err = failure(L"OneDrive upload failed for " + rel, r); return false; }
+        const size_t kChunk = 10u * 1024u * 1024u; // multiple of 320 KiB as Graph requires
+        for (size_t offset = 0; offset < data.size(); ) {
+            size_t len = std::min(kChunk, data.size() - offset);
+            std::string part(data.data() + offset, len);
+            std::wstring range = L"Content-Range: bytes " + std::to_wstring(offset) + L"-" + std::to_wstring(offset + len - 1) +
+                                 L"/" + std::to_wstring(data.size()) + L"\r\nContent-Type: application/octet-stream\r\n";
+            if (!httpRequestUrl(L"PUT", uploadUrl, range, &part, allowSelfSigned_, r, err)) return false;
+            if (r.status < 200 || r.status >= 300) { err = failure(L"OneDrive upload failed for " + rel, r); return false; }
+            offset += len;
+        }
         return true;
     }
 
@@ -1603,8 +1599,11 @@ public:
             if (next.empty()) break;
             SplitUrl u;
             if (!splitFullUrl(next, u)) break;
-            path = u.path;
-            if (util::startsWith(path, prefixForGraph())) path = path.substr(prefixForGraph().size());
+            std::wstring nextPath = u.path;
+            std::wstring graphPrefix = prefixForGraph();
+            if (util::startsWith(nextPath, graphPrefix)) nextPath = nextPath.substr(graphPrefix.size());
+            if (nextPath == path) { err = L"OneDrive returned the same list page twice."; return false; }
+            path = nextPath;
         }
         return true;
     }
@@ -1825,7 +1824,7 @@ bool SyncEngine::readInfo(TargetInfo& info, std::wstring& err) {
     if (notFound) { info.exists = false; return true; }
     info.exists = true;
     std::wstring perr;
-    if (!parseInfoJson(util::widen(raw), info, infoJson_, perr)) { err = perr; return false; }
+    if (!parseInfoJson(raw, info, infoJson_, perr)) { err = perr; return false; }
     return true;
 }
 
@@ -1848,9 +1847,7 @@ bool SyncEngine::setupE2ee(TargetInfo& info, std::wstring& err) {
             if (id.size() != 32 || content.empty()) continue;
             std::wstring keyHex, derr;
             if (crypto::decryptMasterKey(method, util::narrow(pwd), content, keyHex, derr)) {
-                std::string hexAscii = util::narrow(keyHex);
-                std::string check = keyHex.size() % 2 == 0 ? hexAscii : std::string();
-                if (!check.empty()) keyHex_[util::widen(id)] = std::move(hexAscii);
+                if (keyHex.size() % 2 == 0) keyHex_[util::widen(id)] = util::narrow(keyHex);
             } else {
                 util::logLine(L"E2EE: cannot decrypt master key " + util::widen(id) + L": " + derr);
             }
@@ -1941,7 +1938,7 @@ bool SyncEngine::decryptItemContent(const std::wstring& name, const std::wstring
         err = L"Remote item " + name + L" has an invalid encryption header.";
         return false;
     }
-    std::wstring keyIdW = util::widen(keyId);
+    std::wstring keyIdW = util::lower(util::widen(keyId));
     auto kit = keyHex_.find(keyIdW);
     if (kit == keyHex_.end()) {
         err = L"Item " + name + L" is encrypted with master key " + keyIdW + L", but JopXP cannot use that key. Enter the correct end-to-end encryption password in Settings > Synchronisation.";
@@ -2017,8 +2014,7 @@ bool SyncEngine::initializeTarget(std::wstring& err) {
     if (cancelled()) return false;
     if (!target_.mkcol(L".resource", err)) return false;
     if (cancelled()) return false;
-    std::wstring ignore;
-    target_.mkcol(L".sync", ignore);
+    if (!target_.mkcol(L".sync", err)) return false;
     if (!target_.put(L".sync/version.txt", "3", err)) return false;
     if (cancelled()) return false;
     const char* info = "{\"version\":3,\"e2ee\":{\"value\":false,\"updatedTime\":0},\"activeMasterKeyId\":{\"value\":\"\",\"updatedTime\":0},\"masterKeys\":[]}";
@@ -2076,48 +2072,41 @@ bool SyncEngine::loadRemote(std::wstring& err) {
 }
 
 bool SyncEngine::localItemExists(int type, const std::wstring& id) const {
-    switch (type) {
-        case 1: return !store_.note(id).id.empty();
-        case 2: return !store_.folder(id).id.empty();
-        case 4: return !store_.resource(id).id.empty();
-        case 5: return !store_.tag(id).id.empty();
-        case 6: {
-            for (const auto& nt : store_.noteTags()) if (nt.id == id) return true;
-            return false;
-        }
-        default: return false;
-    }
+    // Pull uses the local_ snapshot built before push, so avoid per-item database reads.
+    auto it = local_.find(type);
+    return it != local_.end() && it->second.count(id) != 0;
 }
 
 int64_t SyncEngine::localItemUpdated(int type, const std::wstring& id) const {
-    switch (type) {
-        case 1: { Note n = store_.note(id); return n.updated; }
-        case 2: { Folder f = store_.folder(id); return f.updated; }
-        case 4: { Resource r = store_.resource(id); return r.updated; }
-        case 5: { Tag t = store_.tag(id); return t.updated; }
-        case 6: {
-            for (const auto& nt : store_.noteTags()) if (nt.id == id) return nt.updated;
-            return 0;
-        }
-        default: return 0;
-    }
+    auto it = local_.find(type);
+    if (it == local_.end()) return 0;
+    auto item = it->second.find(id);
+    return item == it->second.end() ? 0 : item->second.updated;
 }
 
 bool SyncEngine::folderNeedsRescue(const std::wstring& id) const {
     // A notebook that disappeared on the target must be uploaded again if it still
     // holds notes or subnotebooks whose current version is only local (not on the
     // target yet). Otherwise those items would be left without a parent notebook.
-    for (const Note& n : store_.allNotes()) {
-        if (n.parentId != id || n.deletedTime > 0) continue;
+    auto notes = local_.find(1);
+    if (notes != local_.end()) {
         auto up = uploaded_.find(1);
-        if (up != uploaded_.end() && up->second.count(n.id)) return true;
-        if (n.updated > store_.syncTime(1, n.id)) return true;
+        for (const auto& it : notes->second) {
+            const Note& n = it.second.note;
+            if (n.parentId != id || n.deletedTime > 0) continue;
+            if (up != uploaded_.end() && up->second.count(n.id)) return true;
+            if (n.updated > store_.syncTime(1, n.id)) return true;
+        }
     }
-    for (const Folder& f : store_.folders()) {
-        if (f.parentId != id) continue;
+    auto folders = local_.find(2);
+    if (folders != local_.end()) {
         auto up = uploaded_.find(2);
-        if (up != uploaded_.end() && up->second.count(f.id)) return true;
-        if (f.updated > store_.syncTime(2, f.id)) return true;
+        for (const auto& it : folders->second) {
+            const Folder& f = it.second.folder;
+            if (f.parentId != id) continue;
+            if (up != uploaded_.end() && up->second.count(f.id)) return true;
+            if (f.updated > store_.syncTime(2, f.id)) return true;
+        }
     }
     return false;
 }
@@ -2141,12 +2130,18 @@ void SyncEngine::markUploaded(const LocalEntry& e) {
 }
 
 bool SyncEngine::uploadEntry(const LocalEntry& e, bool uploadBlob, std::wstring& err) {
-    std::wstring content = e.content;
-    if (e.type == 4 && encryptMode_) content = serializeResourceEx(e.resource, true);
+    // Point at the stored content unless encryption or resource flags require a new copy.
+    const std::wstring* content = &e.content;
+    std::wstring modified;
+    if (e.type == 4 && encryptMode_) {
+        modified = serializeResourceEx(e.resource, true);
+        content = &modified;
+    }
     if (encryptMode_) {
         std::wstring reduced;
-        if (!serializeEncryptedItem(e, content, reduced, err)) return false;
-        content = reduced;
+        if (!serializeEncryptedItem(e, *content, reduced, err)) return false;
+        modified = std::move(reduced);
+        content = &modified;
     }
     if (e.type == 4 && uploadBlob) {
         if (!resourceDirReady_) {
@@ -2169,7 +2164,7 @@ bool SyncEngine::uploadEntry(const LocalEntry& e, bool uploadBlob, std::wstring&
         }
         if (!target_.put(L".resource/" + e.id, blob, err)) return false;
     }
-    if (!target_.put(itemRel(e.id), util::narrow(content), err)) return false;
+    if (!target_.put(itemRel(e.id), util::narrow(*content), err)) return false;
     return true;
 }
 
@@ -2237,7 +2232,7 @@ bool SyncEngine::createConflictCopy(const Note& remoteNote, std::wstring& err) {
 bool SyncEngine::pushOne(int type, const std::wstring& id, std::wstring& err) {
     auto lit = local_[type].find(id);
     if (lit == local_[type].end()) return true;
-    LocalEntry e = lit->second;
+    const LocalEntry& e = lit->second;
     int64_t st = 0;
     {
         auto pit = prior_[type].find(id);
@@ -2332,7 +2327,12 @@ bool SyncEngine::pushPhase(std::wstring& err) {
     // Notes may create a "Conflicts" notebook and conflict copies during this loop.
     size_t foldersBeforeNotes = qFolder_.size();
     i = 0;
-    while (i < qNote_.size()) { if (cancelled()) return false; if (!pushOne(1, qNote_[i++], err)) return false; }
+    while (i < qNote_.size()) {
+        if (cancelled()) return false;
+        // Copy the id: conflict copies can append to qNote_ and reallocate it.
+        std::wstring id = qNote_[i++];
+        if (!pushOne(1, id, err)) return false;
+    }
     // Push only notebooks created by the note pass, not the ones already pushed above.
     i = foldersBeforeNotes;
     while (i < qFolder_.size()) { if (cancelled()) return false; if (!pushOne(2, qFolder_[i++], err)) return false; }
@@ -2411,7 +2411,7 @@ bool SyncEngine::importRemoteItem(const ParsedItem& r, std::wstring& err) {
             }
             int bm = 0; std::string bkid; size_t boff = 0;
             if (crypto::parseHeader(blob, bm, bkid, boff)) {
-                auto kit = keyHex_.find(util::widen(bkid));
+                auto kit = keyHex_.find(util::lower(util::widen(bkid)));
                 if (kit == keyHex_.end()) {
                     err = L"Attachment " + res.title + L" is encrypted with master key " + util::widen(bkid) + L", but JopXP cannot use that key. Enter the correct end-to-end encryption password in Settings > Synchronisation.";
                     return false;

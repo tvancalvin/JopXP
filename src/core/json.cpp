@@ -179,8 +179,10 @@ void dumpValue(const JsonValue& v, std::string& out) {
         case JsonValue::Null: out += "null"; break;
         case JsonValue::Bool: out += v.b ? "true" : "false"; break;
         case JsonValue::Number: {
+            // JSON has no NaN/Infinity; write null instead of an invalid token.
+            if (!std::isfinite(v.num)) { out += "null"; break; }
             char buf[64];
-            if (std::fabs(v.num - std::floor(v.num)) < 1e-9 && std::fabs(v.num) < 1e15) {
+            if (v.num == std::floor(v.num) && std::fabs(v.num) < 1e15) {
                 std::snprintf(buf, sizeof(buf), "%.0f", v.num);
             } else {
                 std::snprintf(buf, sizeof(buf), "%.17g", v.num);

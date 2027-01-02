@@ -23,7 +23,11 @@ compile_c() { # src obj [flags...]
 }
 compile_cxx() {
     local src="$1" out="$2"
-    if [ ! -f "$out" ] || [ "$src" -nt "$out" ] || [ -n "${FORCE_REBUILD:-}" ]; then
+    # Rebuild when the source or any header is newer than the object.
+    # The project is small, so a conservative header check is cheaper to
+    # maintain than generating per-file dependency lists.
+    if [ ! -f "$out" ] || [ "$src" -nt "$out" ] || [ -n "${FORCE_REBUILD:-}" ] ||
+       [ -n "$(find src -type f -name '*.h' -newer "$out" -print -quit)" ]; then
         echo "CXX $src"
         "$CXX" $CXXFLAGS -Isrc -c "$src" -o "$out"
     fi

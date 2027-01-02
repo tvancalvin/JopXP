@@ -194,9 +194,12 @@ static bool clipboardUnicodeText(HWND owner, std::wstring& out) {
                 SIZE_T bytes = GlobalSize(h);
                 const wchar_t* p = (const wchar_t*)GlobalLock(h);
                 if (p) {
+                    // Stop at the clipboard string terminator; the allocation
+                    // can be larger and contain trailing padding bytes.
                     size_t chars = bytes / sizeof(wchar_t);
-                    while (chars > 0 && p[chars - 1] == 0) --chars;
-                    out.assign(p, chars);
+                    size_t len = 0;
+                    while (len < chars && p[len] != 0) ++len;
+                    out.assign(p, len);
                     GlobalUnlock(h);
                     CloseClipboard();
                     return true;
@@ -365,6 +368,19 @@ int wmain(int argc, wchar_t** argv) {
         int id = argc > 2 ? _wtoi(argv[2]) : 0;
         SendMessageW(main, WM_COMMAND, (WPARAM)MAKELONG(id, 0), 0);
         printf("sent WM_COMMAND %d\n", id);
+        return 0;
+    }
+    if (cmd == L"cmdtimed" || cmd == L"cmdpaint") {
+        int id = argc > 2 ? _wtoi(argv[2]) : 0;
+        bool withPaint = cmd == L"cmdpaint";
+        LARGE_INTEGER f = {}, a = {}, b = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_COMMAND, (WPARAM)MAKELONG(id, 0), 0);
+        if (withPaint) RedrawWindow(main, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+        QueryPerformanceCounter(&b);
+        double ms = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        printf("cmd %d %s_ms=%.3f\n", id, withPaint ? "paint" : "action", ms);
         return 0;
     }
     if (cmd == L"ping") {
@@ -582,6 +598,26 @@ int wmain(int argc, wchar_t** argv) {
         QueryPerformanceCounter(&b);
         double ms = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
         printf("typed %zu chars style_ms=%.3f\n", text.size(), ms);
+        return 0;
+    }
+    if (cmd == L"typesave" && argc >= 3) {
+        HWND ed = findEditor(main);
+        if (!ed) { printf("editor not found\n"); return 1; }
+        focusEditor(main);
+        Sleep(40);
+        std::wstring text = argv[2];
+        sendUnicodeText(text);
+        LARGE_INTEGER f = {}, a = {}, b = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_TIMER, 5, 0);
+        QueryPerformanceCounter(&b);
+        double styleMs = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_COMMAND, (WPARAM)MAKELONG(1004, 0), 0);
+        QueryPerformanceCounter(&b);
+        double saveMs = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        printf("typed %zu chars style_ms=%.3f save_ms=%.3f\n", text.size(), styleMs, saveMs);
         return 0;
     }
     if (cmd == L"typestyleat" && argc >= 5) {

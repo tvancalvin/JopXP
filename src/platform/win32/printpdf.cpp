@@ -15,6 +15,7 @@
 #include <gdiplus.h>
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <vector>
 
 namespace printpdf {
@@ -253,17 +254,16 @@ void drawHeaderFooter(HDC dc, const std::wstring& title, int pageNo) {
     if (hf) DeleteObject(hf);
 }
 
-struct PageOutput {
-    std::vector<HBITMAP> bitmaps;  // for printing
-    std::vector<PdfPage> pdfPages; // for PDF
-};
+using PageCallback = std::function<bool(HDC pageDc, HBITMAP pageBitmap, int pageNo, std::wstring& err)>;
 
-// Renders all pages as bitmaps for printing or as JPEG pages for PDF export.
+// Renders pages one at a time and passes each completed page to onPage. The
+// callback must use the page before returning, because the same bitmap is reused
+// for the next page.
 // The RichEdit control is the size of one page. For each page we scroll to the
 // next line that did not fit, paint the visible page with WM_PRINT and cut the
 // bottom at the line boundary. This has no 32,000-pixel height limit.
 bool renderPages(const std::wstring& richEditClass, const std::wstring& rtf, const std::wstring& title,
-                 bool wantBitmap, PageOutput& out, std::wstring& err,
+                 const PageCallback& onPage, std::wstring& err,
                  void (*prepareControl)(void*)) {
     RichDoc doc;
     if (!doc.create(richEditClass, rtf, prepareControl, CONTENT_W)) {
@@ -276,12 +276,6 @@ bool renderPages(const std::wstring& richEditClass, const std::wstring& rtf, con
     SendMessageW(hre, EM_EXSETSEL, 0, (LPARAM)&cr);
     int lineCount = (int)SendMessageW(hre, EM_GETLINECOUNT, 0, 0);
     if (lineCount < 1) lineCount = 1;
-
-    CLSID jpegClsid = {};
-    if (!wantBitmap && !getJpegClsid(jpegClsid)) {
-        err = L"The JPEG encoder is not available.";
-        return false;
-    }
 
     Dib content = createDib(CONTENT_W, CONTENT_H);
     if (!content.hbm) { err = L"Cannot allocate a page bitmap."; return false; }
@@ -367,33 +361,7 @@ bool renderPages(const std::wstring& richEditClass, const std::wstring& rtf, con
         BitBlt(pageDc, MARGIN, MARGIN, CONTENT_W, CONTENT_H, contentDc, 0, 0, SRCCOPY);
         drawHeaderFooter(pageDc, docTitle, pageNo);
         GdiFlush();
-        if (wantBitmap) {
-            // Give the printer a private copy of this page.
-            BITMAPINFO bi = {};
-            bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bi.bmiHeader.biWidth = PAGE_W;
-            bi.bmiHeader.biHeight = -PAGE_H;
-            bi.bmiHeader.biPlanes = 1;
-            bi.bmiHeader.biBitCount = 24;
-            bi.bmiHeader.biCompression = BI_RGB;
-            HDC screen2 = GetDC(nullptr);
-            void* bits = nullptr;
-            HBITMAP copy = CreateDIBSection(screen2, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-            ReleaseDC(nullptr, screen2);
-            if (!copy || !bits) { failed = true; break; }
-            int rowBytes = ((PAGE_W * 3 + 3) & ~3);
-            for (int y = 0; y < PAGE_H; ++y) {
-                std::memcpy((BYTE*)bits + (size_t)y * rowBytes, (const BYTE*)page.bits + (size_t)y * rowBytes, (size_t)rowBytes);
-            }
-            GdiFlush();
-            out.bitmaps.push_back(copy);
-        } else {
-            PdfPage pp;
-            pp.width = PAGE_W;
-            pp.height = PAGE_H;
-            if (!encodeJpeg(page.hbm, jpegClsid, pp.jpeg, err)) { failed = true; break; }
-            out.pdfPages.push_back(std::move(pp));
-        }
+        if (!onPage(pageDc, page.hbm, pageNo, err)) { failed = true; break; }
         pageStart += m;
         scrollY += breakOffset;
         ++pageNo;
@@ -405,13 +373,7 @@ bool renderPages(const std::wstring& richEditClass, const std::wstring& rtf, con
     DeleteDC(contentDc);
     freeDib(content);
     DeleteObject(whiteBrush);
-    if (failed) {
-        for (HBITMAP b : out.bitmaps) DeleteObject(b);
-        out.bitmaps.clear();
-        out.pdfPages.clear();
-        return false;
-    }
-    return true;
+    return !failed;
 }
 
 } // namespace
@@ -426,20 +388,22 @@ bool printRtf(void* ownerHwnd, const std::wstring& richEditClass, const std::wst
     pd.lStructSize = sizeof(pd);
     pd.hwndOwner = owner;
     pd.Flags = PD_RETURNDC | PD_NOSELECTION | PD_NOPAGENUMS | PD_HIDEPRINTTOFILE;
+    // PrintDlg allocates DEVNAMES/DEVMODE blocks that the caller must free.
+    struct PrintDlgHandles {
+        PRINTDLGW* pd;
+        ~PrintDlgHandles() {
+            if (pd->hDevMode) GlobalFree(pd->hDevMode);
+            if (pd->hDevNames) GlobalFree(pd->hDevNames);
+        }
+    } handles{&pd};
     if (!PrintDlgW(&pd)) return false; // user cancelled
     if (!pd.hDC) { error = L"No printer is available."; return false; }
-    PageOutput pages;
-    if (!renderPages(richEditClass, rtf, title, true, pages, error, prepareControl)) {
-        DeleteDC(pd.hDC);
-        return false;
-    }
     HDC dc = pd.hDC;
     DOCINFOW di = {};
     di.cbSize = sizeof(di);
     std::wstring docName = cleanTitle(title);
     di.lpszDocName = docName.c_str();
     if (StartDocW(dc, &di) <= 0) {
-        for (HBITMAP b : pages.bitmaps) DeleteObject(b);
         DeleteDC(dc);
         error = L"The printer rejected the print job.";
         return false;
@@ -448,23 +412,25 @@ bool printRtf(void* ownerHwnd, const std::wstring& richEditClass, const std::wst
     int printerH = GetDeviceCaps(dc, VERTRES);
     if (printerW <= 0) printerW = GetDeviceCaps(dc, PHYSICALWIDTH);
     if (printerH <= 0) printerH = GetDeviceCaps(dc, PHYSICALHEIGHT);
-    HDC mem = CreateCompatibleDC(dc);
-    bool failed = (mem == nullptr);
-    for (HBITMAP bmp : pages.bitmaps) {
-        if (failed || StartPage(dc) <= 0) { failed = true; break; }
-        HGDIOBJ old = SelectObject(mem, bmp);
+    // Print each page as soon as it is rendered so a long note does not keep
+    // every page bitmap in memory at once.
+    auto printPage = [&](HDC pageDc, HBITMAP, int, std::wstring& err) -> bool {
+        if (StartPage(dc) <= 0) {
+            err = L"Printing failed. Check the printer and try again.";
+            return false;
+        }
         SetStretchBltMode(dc, HALFTONE);
         SetBrushOrgEx(dc, 0, 0, nullptr);
-        if (!StretchBlt(dc, 0, 0, printerW, printerH, mem, 0, 0, PAGE_W, PAGE_H, SRCCOPY)) failed = true;
-        SelectObject(mem, old);
-        if (EndPage(dc) <= 0) failed = true;
-        if (failed) break;
-    }
-    if (mem) DeleteDC(mem);
-    for (HBITMAP b : pages.bitmaps) DeleteObject(b);
-    if (failed) {
+        bool ok = StretchBlt(dc, 0, 0, printerW, printerH, pageDc, 0, 0, PAGE_W, PAGE_H, SRCCOPY) != FALSE;
+        if (!ok || EndPage(dc) <= 0) {
+            err = L"Printing failed. Check the printer and try again.";
+            return false;
+        }
+        return true;
+    };
+    bool ok = renderPages(richEditClass, rtf, title, printPage, error, prepareControl);
+    if (!ok) {
         AbortDoc(dc);
-        error = L"Printing failed. Check the printer and try again.";
         DeleteDC(dc);
         return false;
     }
@@ -482,9 +448,22 @@ bool printRtf(void* ownerHwnd, const std::wstring& richEditClass, const std::wst
 bool rtfToPdf(const std::wstring& richEditClass, const std::wstring& rtf, const std::wstring& pdfPath,
               const std::wstring& title, std::wstring& error, void (*prepareControl)(void*)) {
     error.clear();
-    PageOutput pages;
-    if (!renderPages(richEditClass, rtf, title, false, pages, error, prepareControl)) return false;
-    return writePdf(pdfPath, pages.pdfPages, cleanTitle(title), error);
+    CLSID jpegClsid = {};
+    if (!getJpegClsid(jpegClsid)) {
+        error = L"The JPEG encoder is not available.";
+        return false;
+    }
+    std::vector<PdfPage> pages;
+    auto addPage = [&](HDC, HBITMAP pageBitmap, int, std::wstring& err) -> bool {
+        PdfPage page;
+        page.width = PAGE_W;
+        page.height = PAGE_H;
+        if (!encodeJpeg(pageBitmap, jpegClsid, page.jpeg, err)) return false;
+        pages.push_back(std::move(page));
+        return true;
+    };
+    if (!renderPages(richEditClass, rtf, title, addPage, error, prepareControl)) return false;
+    return writePdf(pdfPath, pages, cleanTitle(title), error);
 }
 
 } // namespace printpdf

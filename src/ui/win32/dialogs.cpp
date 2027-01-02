@@ -535,6 +535,15 @@ bool saveSettingsFromUi(SettingsState* st, bool requestSync) {
         if (st->vals[6][3].empty()) return fail(L"Enter the OneDrive refresh token.", st->extra1);
     }
 
+    // Validate the encryption password before writing any settings, so a failed
+    // Save does not leave the sync configuration partly changed.
+    bool e2eeOn = SendMessageW(st->e2eeCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    std::wstring e2eePass = getText(st->e2eePass);
+    if (e2eePass.empty() && e2eeOn && S.getIntSetting(L"sync.e2ee.enabled", 0) != 0) {
+        e2eePass = util::unprotectSecret(S.getSetting(L"sync.e2ee.password", L""));
+    }
+    if (e2eeOn && util::trim(e2eePass).empty()) return fail(L"Enter an encryption password. JopXP needs it to encrypt and decrypt your notes on the sync target.", st->e2eePass);
+
     // Compare the selected target's old settings with the new ones before saving.
     std::wstring oldTarget = util::lower(S.getSetting(L"sync.target", L"none"));
     int oldTg = targetIndex(oldTarget);
@@ -574,12 +583,6 @@ bool saveSettingsFromUi(SettingsState* st, bool requestSync) {
     if (mins > 1440) mins = 1440;
     S.setIntSetting(L"sync.interval", mins);
     S.setIntSetting(L"sync.allowSelfSigned", SendMessageW(st->allowSelf, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
-    bool e2eeOn = SendMessageW(st->e2eeCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    std::wstring e2eePass = getText(st->e2eePass);
-    if (e2eePass.empty() && e2eeOn && S.getIntSetting(L"sync.e2ee.enabled", 0) != 0) {
-        e2eePass = util::unprotectSecret(S.getSetting(L"sync.e2ee.password", L""));
-    }
-    if (e2eeOn && util::trim(e2eePass).empty()) return fail(L"Enter an encryption password. JopXP needs it to encrypt and decrypt your notes on the sync target.", st->e2eePass);
     S.setIntSetting(L"sync.e2ee.enabled", e2eeOn ? 1 : 0);
     S.setSetting(L"sync.e2ee.password", util::protectSecret(e2eePass));
 
@@ -1065,7 +1068,6 @@ struct HistoryState {
     Gdiplus::Font* fH1 = nullptr;
     Gdiplus::Font* fSmall = nullptr;
     Gdiplus::Font* fSmallBold = nullptr;
-    Gdiplus::Font* fBody = nullptr;
     Gdiplus::Font* fTiny = nullptr;
     bool built = false;
 };
@@ -1103,13 +1105,12 @@ LRESULT CALLBACK HistoryProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             Gdiplus::FontFamily probe(L"Segoe UI");
             st->family = new Gdiplus::FontFamily(probe.IsAvailable() ? L"Segoe UI" : L"Tahoma");
             st->fH1 = new Font(st->family, 19.0f, FontStyleBold, UnitPixel);
-            st->fBody = new Font(st->family, 13.0f, FontStyleRegular, UnitPixel);
             st->fSmall = new Font(st->family, 12.0f, FontStyleRegular, UnitPixel);
             st->fSmallBold = new Font(st->family, 12.0f, FontStyleBold, UnitPixel);
             st->fTiny = new Font(st->family, 10.5f, FontStyleRegular, UnitPixel);
 
             RECT rc; GetClientRect(h, &rc);
-            st->revs = st->app->store.revisions(st->app->currentNoteId);
+            if (st->revs.empty()) st->revs = st->app->store.revisions(st->app->currentNoteId);
             st->list = CreateWindowExW(0, L"LISTBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_HASSTRINGS,
                                        24, 84, 260, rc.bottom - 84 - 62, h, (HMENU)(INT_PTR)3201, inst, nullptr);
             SendMessageW(st->list, LB_SETITEMHEIGHT, 0, 56);
@@ -1182,7 +1183,7 @@ LRESULT CALLBACK HistoryProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             Pen rowPen(DGC(RGB(238, 240, 243)), 1.0f);
             g.DrawLine(&rowPen, rr.X + 10.0f, rr.GetBottom() - 0.5f, rr.GetRight() - 10.0f, rr.GetBottom() - 0.5f);
-            dTxt(g, util::formatDateTime(r.created, true, true), sel ? st->fSmallBold : st->fSmallBold, RectF(rr.X + 12.0f, rr.Y + 8.0f, rr.Width - 24.0f, 20.0f), sel ? DGC(D_ACCENT_DARK) : DGC(D_TEXT), 0, true, true);
+            dTxt(g, util::formatDateTime(r.created, true, true), sel ? st->fSmallBold : st->fSmall, RectF(rr.X + 12.0f, rr.Y + 8.0f, rr.Width - 24.0f, 20.0f), sel ? DGC(D_ACCENT_DARK) : DGC(D_TEXT), 0, true, true);
             std::wstring title = util::trim(r.title);
             if (title.empty()) title = md::defaultTitle(r.body);
             if (title.empty()) title = L"(Untitled)";
@@ -1233,9 +1234,9 @@ LRESULT CALLBACK HistoryProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 if (st->font) DeleteObject(st->font);
                 if (st->bg) DeleteObject(st->bg);
                 if (st->white) DeleteObject(st->white);
-                delete st->fH1; delete st->fSmall; delete st->fSmallBold; delete st->fBody; delete st->fTiny; delete st->family;
+                delete st->fH1; delete st->fSmall; delete st->fSmallBold; delete st->fTiny; delete st->family;
                 st->font = nullptr; st->bg = nullptr; st->white = nullptr; st->family = nullptr;
-                st->fH1 = st->fSmall = st->fSmallBold = st->fBody = st->fTiny = nullptr;
+                st->fH1 = st->fSmall = st->fSmallBold = st->fTiny = nullptr;
                 st->hwnd = nullptr;
             }
             return 0;
@@ -1263,12 +1264,20 @@ bool parseLocalDue(const std::wstring& s, int64_t& outMs) {
     std::wstring t = util::trim(s);
     if (t.empty()) { outMs = 0; return true; }
     int Y = 0, M = 0, D = 0, h = 0, m = 0;
-    int n = swscanf(t.c_str(), L"%d-%d-%d %d:%d", &Y, &M, &D, &h, &m);
-    if (n != 3 && n != 5) return false;
+    wchar_t trailing = 0;
+    // Accept date only or date + time, but reject extra trailing text.
+    int n = swscanf(t.c_str(), L"%d-%d-%d %d:%d %c", &Y, &M, &D, &h, &m, &trailing);
+    bool hasTime = (n == 5);
+    if (!hasTime) {
+        trailing = 0;
+        n = swscanf(t.c_str(), L"%d-%d-%d %c", &Y, &M, &D, &trailing);
+        if (n != 3) return false;
+        h = 0; m = 0;
+    }
     if (Y < 1970 || Y > 2100 || M < 1 || M > 12 || D < 1 || D > 31 || h < 0 || h > 23 || m < 0 || m > 59) return false;
     struct tm tmv = {};
     tmv.tm_year = Y - 1900; tmv.tm_mon = M - 1; tmv.tm_mday = D;
-    tmv.tm_hour = (n == 5) ? h : 0; tmv.tm_min = (n == 5) ? m : 0; tmv.tm_sec = 0; tmv.tm_isdst = -1;
+    tmv.tm_hour = h; tmv.tm_min = m; tmv.tm_sec = 0; tmv.tm_isdst = -1;
     time_t tt = mktime(&tmv);
     if (tt == (time_t)-1) return false;
     // Reject dates that rolled over (for example 2026-02-31).
@@ -1414,10 +1423,8 @@ struct ConflictsState {
 
 void conflictsShow(ConflictsState* st) {
     st->selected = -1;
-    if (st->selected < 0) {
-        int sel = (int)SendMessageW(st->list, LB_GETCURSEL, 0, 0);
-        if (sel >= 0 && sel < (int)st->items.size()) st->selected = sel;
-    }
+    int sel = (int)SendMessageW(st->list, LB_GETCURSEL, 0, 0);
+    if (sel >= 0 && sel < (int)st->items.size()) st->selected = sel;
     if (!st->preview) return;
     if (st->selected < 0) {
         SetWindowTextW(st->preview, L"");
@@ -1684,6 +1691,8 @@ LRESULT CALLBACK AudioRecProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_NCDESTROY:
             if (st) {
+                // If the window is destroyed without WM_CLOSE, release the MCI device and temp file.
+                if (st->opened) audioStop(st, false);
                 if (st->font) DeleteObject(st->font);
                 if (st->bg) DeleteObject(st->bg);
                 st->font = nullptr; st->bg = nullptr; st->hwnd = nullptr;
@@ -1751,6 +1760,7 @@ bool showHistoryDialog(JopApp* app, const std::wstring& noteId) {
     HistoryState st;
     st.app = app;
     st.noteTitle = util::trim(n.title).empty() ? L"(Untitled)" : util::trim(n.title);
+    st.revs.swap(revs); // Avoid querying the same revision list again in WM_CREATE.
     DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
     DWORD ex = WS_EX_DLGMODALFRAME | WS_EX_APPWINDOW;
     RECT rc = { 0, 0, 840, 560 };

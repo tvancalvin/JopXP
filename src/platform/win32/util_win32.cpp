@@ -50,22 +50,21 @@ int64_t parseIsoTime(const std::wstring& iso) {
         return 0;
     }
     int Y = 0, M = 0, D = 0, h = 0, m = 0, sec = 0, ms = 0;
-    int n = swscanf(s.c_str(), L"%d-%d-%dT%d:%d:%d.%d", &Y, &M, &D, &h, &m, &sec, &ms);
+    // Parse the whole-seconds part only. Fraction digits are handled below so
+    // values such as .5 and .123456 convert to the correct milliseconds.
+    int n = swscanf(s.c_str(), L"%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec);
     if (n < 6) {
         n = swscanf(s.c_str(), L"%d-%d-%d %d:%d:%d", &Y, &M, &D, &h, &m, &sec);
         if (n < 6) return 0;
-        ms = 0;
     }
-    if (n == 6) {
-        // Fraction may have 3 digits; handle milliseconds separately.
-        size_t dot = s.find(L'.');
-        if (dot != std::wstring::npos) {
-            int frac = 0; int digits = 0;
-            for (size_t i = dot + 1; i < s.size() && s[i] >= L'0' && s[i] <= L'9' && digits < 3; ++i, ++digits)
-                frac = frac * 10 + (s[i] - L'0');
-            while (digits < 3) { frac *= 10; ++digits; }
-            ms = frac;
-        }
+    if (M < 1 || M > 12 || D < 1 || D > 31 || h < 0 || h > 23 || m < 0 || m > 59 || sec < 0 || sec > 59) return 0;
+    size_t dot = s.find(L'.');
+    if (dot != std::wstring::npos) {
+        int frac = 0, digits = 0;
+        for (size_t i = dot + 1; i < s.size() && s[i] >= L'0' && s[i] <= L'9' && digits < 3; ++i, ++digits)
+            frac = frac * 10 + (s[i] - L'0');
+        while (digits < 3) { frac *= 10; ++digits; }
+        ms = frac;
     }
     SYSTEMTIME st = {};
     st.wYear = (WORD)Y; st.wMonth = (WORD)M; st.wDay = (WORD)D;
@@ -83,8 +82,7 @@ static void msToLocalSystemTime(int64_t ms, SYSTEMTIME& st) {
     u.QuadPart = (ULONGLONG)(ms + 11644473600000LL) * 10000ULL;
     FILETIME ft, lft;
     ft.dwLowDateTime = u.LowPart; ft.dwHighDateTime = u.HighPart;
-    if (!FileTimeToLocalFileTime(&ft, &lft)) { GetLocalTime(&st); return; }
-    FileTimeToSystemTime(&lft, &st);
+    if (!FileTimeToLocalFileTime(&ft, &lft) || !FileTimeToSystemTime(&lft, &st)) GetLocalTime(&st);
 }
 
 static const wchar_t* kMonths[12] = { L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun", L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec" };
@@ -279,7 +277,12 @@ bool readFile(const std::wstring& path, std::string& out) {
     DWORD total = 0;
     while (total < out.size()) {
         DWORD got = 0;
-        if (!ReadFile(h, &out[total], (DWORD)std::min<size_t>(out.size() - total, 1 << 20), &got, nullptr) || got == 0) break;
+        if (!ReadFile(h, &out[total], (DWORD)std::min<size_t>(out.size() - total, 1 << 20), &got, nullptr)) {
+            CloseHandle(h);
+            out.clear();
+            return false;
+        }
+        if (got == 0) break; // File became shorter while it was being read.
         total += got;
     }
     CloseHandle(h);
@@ -295,7 +298,9 @@ bool readFileText(const std::wstring& path, std::wstring& out) {
         bytes.erase(0, 3);
     // UTF-16 LE BOM support (Joplin exports are UTF-8, but be forgiving).
     if (bytes.size() >= 2 && (unsigned char)bytes[0] == 0xFF && (unsigned char)bytes[1] == 0xFE) {
-        out.assign((const wchar_t*)(bytes.data() + 2), (bytes.size() - 2) / 2);
+        size_t chars = (bytes.size() - 2) / 2;
+        out.resize(chars);
+        if (chars) memcpy(&out[0], bytes.data() + 2, chars * sizeof(wchar_t));
         return true;
     }
     out = decodeTextBytes(bytes);
@@ -309,7 +314,7 @@ bool writeFile(const std::wstring& path, const std::string& data) {
     DWORD total = 0;
     while (total < data.size()) {
         DWORD wrote = 0;
-        if (!WriteFile(h, data.data() + total, (DWORD)std::min<size_t>(data.size() - total, 1 << 20), &wrote, nullptr)) {
+        if (!WriteFile(h, data.data() + total, (DWORD)std::min<size_t>(data.size() - total, 1 << 20), &wrote, nullptr) || wrote == 0) {
             CloseHandle(h); return false;
         }
         total += wrote;
@@ -324,13 +329,22 @@ bool writeFileText(const std::wstring& path, const std::wstring& text) {
 
 static bool appendFileText(const std::wstring& path, const std::wstring& text) {
     if (!ensureDirForFile(path)) return false;
-    HANDLE h = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // Share writes so two JopXP instances can both append to the same log.
+    HANDLE h = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     std::string bytes = narrow(text);
-    DWORD wrote = 0;
-    BOOL ok = WriteFile(h, bytes.data(), (DWORD)bytes.size(), &wrote, nullptr);
+    size_t total = 0;
+    bool ok = true;
+    while (total < bytes.size()) {
+        DWORD wrote = 0;
+        if (!WriteFile(h, bytes.data() + total, (DWORD)std::min<size_t>(bytes.size() - total, 1 << 20), &wrote, nullptr) || wrote == 0) {
+            ok = false;
+            break;
+        }
+        total += wrote;
+    }
     CloseHandle(h);
-    return ok != FALSE;
+    return ok;
 }
 
 bool copyFile(const std::wstring& from, const std::wstring& to) {
@@ -355,8 +369,17 @@ bool deleteDirRecursive(const std::wstring& path) {
         do {
             if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
             std::wstring child = joinPath(path, fd.cFileName);
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) deleteDirRecursive(child);
-            else { SetFileAttributesW(child.c_str(), FILE_ATTRIBUTE_NORMAL); DeleteFileW(child.c_str()); }
+            bool isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            if (isDir && (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+                // Remove the junction/symlink itself without walking into its target.
+                SetFileAttributesW(child.c_str(), FILE_ATTRIBUTE_NORMAL);
+                RemoveDirectoryW(child.c_str());
+            } else if (isDir) {
+                deleteDirRecursive(child);
+            } else {
+                SetFileAttributesW(child.c_str(), FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(child.c_str());
+            }
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }

@@ -173,7 +173,7 @@ public:
     int64_t syncTime(int type, const std::wstring& id) const;
     void setSyncTime(int type, const std::wstring& id, int64_t t);
     void clearSyncTimes();
-    void recordDeletion(int type, const std::wstring& id, int64_t t);
+    bool recordDeletion(int type, const std::wstring& id, int64_t t);
     void clearDeletion(int type, const std::wstring& id);
     std::vector<Deletion> deletions() const;
 

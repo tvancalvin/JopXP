@@ -16,6 +16,7 @@ extern "C" {
 #include <cstring>
 #include <cwctype>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -145,8 +146,8 @@ std::wstring decodeEntity(const char* text, size_t size) {
                 else if (c >= 'a' && c <= 'f') d = (unsigned)(c - 'a' + 10);
                 else if (c >= 'A' && c <= 'F') d = (unsigned)(c - 'A' + 10);
                 else { ok = false; break; }
-                if (cp > 0x10FFFF) { ok = false; break; }
                 cp = cp * 16 + d;
+                if (cp > 0x10FFFF) { ok = false; break; }
             }
         } else {
             if (i >= size - 1) ok = false;
@@ -448,9 +449,28 @@ std::wstring rewriteSpecialBlocks(const std::wstring& html) {
     return out;
 }
 
+// Case-insensitive ASCII search for HTML tag and attribute names.
+template <typename Str>
+size_t findAsciiNoCase(const Str& hay, const Str& needle, size_t start) {
+    using Ch = typename Str::value_type;
+    if (needle.empty() || start >= hay.size() || needle.size() > hay.size() - start) return Str::npos;
+    auto lower = [](Ch c) { return (c >= 'A' && c <= 'Z') ? (Ch)(c + 32) : c; };
+    for (size_t i = start; i + needle.size() <= hay.size(); ++i) {
+        size_t j = 0;
+        while (j < needle.size() && lower(hay[i + j]) == lower(needle[j])) ++j;
+        if (j == needle.size()) return i;
+    }
+    return Str::npos;
+}
+
+std::wstring decodeHtmlEntities(const std::string& raw);
+
 bool dangerousHtmlUrl(const std::wstring& value) {
+    // Decode entities first so values like java&#115;cript: cannot bypass the filter.
+    std::wstring decoded = decodeHtmlEntities(wideToUtf8(value));
     std::wstring v;
-    for (wchar_t c : value) if (c > L' ') v += (wchar_t)towlower(c);
+    v.reserve(decoded.size());
+    for (wchar_t c : decoded) if (c > L' ') v += (wchar_t)towlower(c);
     return v.rfind(L"javascript:", 0) == 0 || v.rfind(L"vbscript:", 0) == 0 || v.rfind(L"data:text/html", 0) == 0;
 }
 
@@ -536,18 +556,17 @@ std::wstring sanitizeHtml(const std::wstring& html) {
         std::wstring name;
         while (p < tag.size() && (iswalnum(tag[p]) || tag[p] == L'-')) { name += (wchar_t)towlower(tag[p]); ++p; }
         bool closing = tag.size() > 1 && tag[1] == L'/';
-        bool dropTag = name == L"script" || name == L"style" || name == L"iframe" || name == L"object" || name == L"embed" || name == L"form";
+        bool dropTag = name == L"script" || name == L"style" || name == L"iframe" || name == L"object" ||
+                       name == L"embed" || name == L"form" || name == L"base" || name == L"meta" || name == L"link";
         if (dropTag) {
             bool dropContent = !closing && (name == L"script" || name == L"style");
             i = e + 1;
             if (dropContent) {
                 std::wstring closeNeedle = L"</" + name;
-                std::wstring lowerRest = html.substr(i);
-                for (wchar_t& ch : lowerRest) if (ch >= L'A' && ch <= L'Z') ch = (wchar_t)(ch + 32);
-                size_t c = lowerRest.find(closeNeedle);
+                size_t c = findAsciiNoCase(html, closeNeedle, i);
                 if (c == std::wstring::npos) { i = html.size(); }
                 else {
-                    size_t gt = html.find(L'>', i + c);
+                    size_t gt = html.find(L'>', c);
                     i = (gt == std::wstring::npos) ? html.size() : gt + 1;
                 }
             }
@@ -646,18 +665,6 @@ struct PlainCollector {
     void ensureLineStart() {
         if (!out.empty() && out.back() != L'\n') ensureNewlines(1);
     }
-    void emitText(const std::wstring& s) {
-        if (s.empty()) return;
-        if (out.empty()) {
-            // Avoid leading newlines, but keep intentional indentation of code blocks.
-            size_t i = 0;
-            if (!codeBlock) while (i < s.size() && (s[i] == L'\n' || s[i] == L' ' || s[i] == L'\t')) ++i;
-            out += s.substr(i);
-        } else {
-            out += s;
-        }
-    }
-
     void onEnterBlock(MD_BLOCKTYPE t, void* detail) {
         switch (t) {
             case MD_BLOCK_UL: orderedNext.push_back(0); break;
@@ -752,7 +759,7 @@ struct PlainCollector {
                         // but keep spaces inside code spans or text after list markers.
                         size_t i = 0;
                         while (i < s.size() && (s[i] == L' ' || s[i] == L'\n')) ++i;
-                        out += s.substr(i);
+                        out.append(s, i, std::wstring::npos);
                         if (!out.empty()) atLineStart = false;
                     }
                 }
@@ -786,24 +793,26 @@ std::wstring plainFromMarkdown(const std::wstring& markdown) {
     p.text = plainTextCb;
     md_parse(input.data(), (MD_SIZE)input.size(), &p, &c);
     std::wstring out = c.out;
-    // Trim leading blank lines and trailing whitespace.
+    // Trim leading blank lines and trailing whitespace in place.
     size_t a = 0;
     while (a < out.size() && (out[a] == L'\n' || out[a] == L' ')) ++a;
-    out = out.substr(a);
+    if (a > 0) out.erase(0, a);
     while (!out.empty() && (out.back() == L'\n' || out.back() == L' ' || out.back() == L'\t')) out.pop_back();
-    // Collapse runs of three or more newlines into two.
-    std::wstring clean;
+    // Collapse runs of three or more newlines into two without another copy.
+    size_t w = 0;
     int nl = 0;
-    for (wchar_t ch : out) {
+    for (size_t r = 0; r < out.size(); ++r) {
+        wchar_t ch = out[r];
         if (ch == L'\n') {
             ++nl;
-            if (nl <= 2) clean += ch;
+            if (nl <= 2) out[w++] = ch;
         } else {
             nl = 0;
-            clean += ch;
+            out[w++] = ch;
         }
     }
-    return clean;
+    out.resize(w);
+    return out;
 }
 
 // ------------------------------------------------------- HTML tag and code helpers
@@ -958,8 +967,8 @@ const wchar_t* const* keywordList(int kind, size_t& count) {
         L"yield", L"interface", L"type", L"enum", L"implements", L"public", L"private", L"protected", L"readonly",
         L"as", L"any", L"number", L"string", L"boolean" };
     static const wchar_t* kPy[] = { L"and", L"as", L"assert", L"async", L"await", L"break", L"class", L"continue", L"def",
-        L"del", L"elif", L"else", L"except", L"False", L"finally", L"for", L"from", L"global", L"if", L"import", L"in",
-        L"is", L"lambda", L"None", L"nonlocal", L"not", L"or", L"pass", L"raise", L"return", L"True", L"try", L"while",
+        L"del", L"elif", L"else", L"except", L"false", L"finally", L"for", L"from", L"global", L"if", L"import", L"in",
+        L"is", L"lambda", L"none", L"nonlocal", L"not", L"or", L"pass", L"raise", L"return", L"true", L"try", L"while",
         L"with", L"yield", L"self", L"print" };
     static const wchar_t* kJson[] = { L"true", L"false", L"null" };
     static const wchar_t* kSql[] = { L"select", L"from", L"where", L"and", L"or", L"not", L"insert", L"into", L"values",
@@ -1445,7 +1454,7 @@ struct RtfRenderer {
         if (!codeBlock) return;
         codeBlock = false;
         int kind = codeLangKind(utf8ToWide(codeLang));
-        std::wstring body = codeBuf;
+        std::wstring body = std::move(codeBuf);
         // Drop a single trailing newline: \par will close the paragraph.
         if (!body.empty() && body.back() == L'\n') body.pop_back();
         if (kind == 9 && !capture) {
@@ -1631,11 +1640,10 @@ struct RtfRenderer {
         size_t i = 0;
         while (i < raw.size()) {
             if (htmlSkip) {
-                std::string lower = lowerAscii(raw.substr(i));
                 std::string needle = "</" + htmlSkipTag;
-                size_t p = lower.find(needle);
+                size_t p = findAsciiNoCase(raw, needle, i);
                 if (p == std::string::npos) return;
-                size_t gt = raw.find('>', i + p);
+                size_t gt = raw.find('>', p);
                 if (gt == std::string::npos) return;
                 htmlSkip = false;
                 htmlSkipTag.clear();

@@ -98,7 +98,9 @@ enum CommandId {
     CMD_DF_TOOLBAR,
     CMD_TOGGLE_LINE_NUMBERS,
     CMD_TOGGLE_STATUS_POSITION,
-    CMD_TOGGLE_STATUS_COUNTS
+    CMD_TOGGLE_STATUS_COUNTS,
+    CMD_SET_LIGHT_MODE,
+    CMD_TOGGLE_GIRL_MODE
 };
 
 struct SideItem {
@@ -185,6 +187,10 @@ struct JopApp {
     bool dfToolbarVisible = false;
     bool dfToolbarActive() const;
     bool darkMode = false;
+    bool girlMode = false;
+    COLORREF themeBg = RGB(255, 255, 255);
+    COLORREF themeText = RGB(31, 35, 40);
+    COLORREF themeInput = RGB(241, 243, 245);
     bool showLineNumbers = true;
     int distractionFreeColor = 1;
 
@@ -207,8 +213,7 @@ struct JopApp {
     bool applyingStyles = false;
     bool styledTextValid = false;
     std::wstring styledText;
-    bool lineStartsValid = false;
-    std::vector<long> lineStarts;
+    bool textCountsValid = false;
     int lineGutterWidth = 0;
     int editorWordCount = 0;
     int editorCharCount = 0;
@@ -226,7 +231,10 @@ struct JopApp {
     int sidebarScroll = 0;
     int sidebarHover = -1;
     bool sidebarToggleHover = false;
+    bool sidebarMouseTracking = false;
+    bool mainMouseTracking = false;
     int listHover = -1;
+    bool listMouseTracking = false;
     int64_t lastAutoTry = 0;
 
     bool syncing = false;
@@ -239,7 +247,6 @@ struct JopApp {
     int64_t toastUntil = 0;
 
     POINT mouse = { -1, -1 };
-    bool mouseTracking = false;
     bool draggingSplit = false;
     bool draggingSidebar = false;
     bool draggingList = false;
@@ -270,6 +277,16 @@ struct JopApp {
     HBRUSH brushGutter = nullptr;
     HBRUSH brushSearch = nullptr;
     HBRUSH brushPanel = nullptr;
+    HDC mainMemDC = nullptr;
+    HBITMAP mainBmp = nullptr;
+    HBITMAP mainOldBmp = nullptr;
+    int mainBmpW = 0, mainBmpH = 0;
+    HDC sideMemDC = nullptr;
+    HBITMAP sideBmp = nullptr;
+    HBITMAP sideOldBmp = nullptr;
+    int sideBmpW = 0, sideBmpH = 0;
+    mutable bool sideItemsValid = false;
+    mutable std::vector<SideItem> sideItemsCache;
 
     JopApp();
     ~JopApp();
@@ -288,12 +305,15 @@ struct JopApp {
     void applyEditorColors();
     void applyMarkdownStyles(bool full = true);
     void toggleDarkMode();
+    void setLightMode();
+    void toggleGirlMode();
+    void refreshThemeViews();
     void toggleLineNumbers();
     void toggleStatusPosition();
     void toggleStatusCounts();
     void invalidateStatus();
     void paintLineNumbers(HDC dc);
-    void ensureLineStarts();
+    void ensureTextCounts();
     int lineNumberGutterWidth() const;
     COLORREF distractionFreeBackground() const;
     void setDistractionFreeColor(int index);

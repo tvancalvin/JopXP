@@ -2,6 +2,7 @@
 #include "core/net.h"
 #include <windows.h>
 #include <winhttp.h>
+#include <vector>
 
 namespace {
 
@@ -78,17 +79,24 @@ bool httpRequest(const HttpRequest& req, HttpResponse& out) {
         ok = WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                  WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
     }
+    const size_t kMaxResponse = 512u * 1024u * 1024u;
     std::string data;
+    std::vector<char> chunk; // Reused between reads to avoid per-chunk allocations.
     while (ok) {
         DWORD avail = 0;
         if (!WinHttpQueryDataAvailable(request.value, &avail)) { ok = FALSE; break; }
         if (avail == 0) break;
-        std::string chunk(avail, '\0');
+        // Read at most one byte past the cap so an oversized response is detected
+        // before allocating the full reported chunk.
+        size_t room = kMaxResponse + 1 - data.size();
+        if ((size_t)avail > room) avail = (DWORD)room;
+        if (avail == 0) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); ok = FALSE; break; }
+        chunk.resize(avail);
         DWORD got = 0;
-        if (!WinHttpReadData(request.value, &chunk[0], avail, &got)) { ok = FALSE; break; }
+        if (!WinHttpReadData(request.value, chunk.data(), avail, &got)) { ok = FALSE; break; }
         if (got == 0) break;
         data.append(chunk.data(), got);
-        if (data.size() > 512u * 1024u * 1024u) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); ok = FALSE; break; }
+        if (data.size() > kMaxResponse) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); ok = FALSE; break; }
     }
     if (!ok) return fail(GetLastError());
     out.status = (int)status;

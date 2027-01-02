@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <utility>
 
 namespace {
 
@@ -79,7 +80,15 @@ std::wstring escapeProp(const std::wstring& s) {
 }
 
 bool endsWithNoCase(const std::wstring& s, const std::wstring& suffix) {
-    return util::endsWith(util::lower(s), util::lower(suffix));
+    if (suffix.size() > s.size()) return false;
+    const size_t off = s.size() - suffix.size();
+    for (size_t i = 0; i < suffix.size(); ++i) {
+        wchar_t a = s[off + i], b = suffix[i];
+        if (a >= L'A' && a <= L'Z') a = (wchar_t)(a + 32);
+        if (b >= L'A' && b <= L'Z') b = (wchar_t)(b + 32);
+        if (a != b) return false;
+    }
+    return true;
 }
 
 std::wstring trimQuotes(const std::wstring& in) {
@@ -97,10 +106,17 @@ std::wstring trimQuotes(const std::wstring& in) {
                 if (n == L't') { out += L'\t'; ++i; continue; }
                 if (n == L'\\' || n == L'"') { out += n; ++i; continue; }
                 if (n == L'u' && i + 5 < s.size()) {
-                    wchar_t hex[5] = { s[i + 2], s[i + 3], s[i + 4], s[i + 5], 0 };
-                    wchar_t* endp = nullptr;
-                    long v = wcstol(hex, &endp, 16);
-                    if (endp && *endp == 0) { out += (wchar_t)v; i += 5; continue; }
+                    unsigned v = 0;
+                    bool hex = true;
+                    for (size_t j = 2; j <= 5; ++j) {
+                        wchar_t h = s[i + j];
+                        int d = (h >= L'0' && h <= L'9') ? h - L'0' :
+                                (h >= L'a' && h <= L'f') ? h - L'a' + 10 :
+                                (h >= L'A' && h <= L'F') ? h - L'A' + 10 : -1;
+                        if (d < 0) { hex = false; break; }
+                        v = v * 16u + (unsigned)d;
+                    }
+                    if (hex) { out += (wchar_t)v; i += 5; continue; }
                 }
             }
             out += c;
@@ -129,14 +145,17 @@ std::wstring yamlQuote(const std::wstring& s) {
 }
 
 std::wstring sanitizeFileBase(const std::wstring& in, size_t maxLen = 64) {
+    size_t start = 0;
+    while (start < in.size() && in[start] == L' ') ++start;
     std::wstring out;
-    for (wchar_t c : in) {
+    out.reserve(in.size());
+    for (size_t i = start; i < in.size(); ++i) {
+        wchar_t c = in[i];
         if (c < 0x20 || c == L'<' || c == L'>' || c == L':' || c == L'"' || c == L'/' || c == L'\\' || c == L'|' || c == L'?' || c == L'*')
             out += L'_';
         else out += c;
     }
-    // Trim leading/trailing spaces and trailing dots (Windows does not allow them).
-    while (!out.empty() && (out.front() == L' ' || out.front() == L'\t')) out.erase(out.begin());
+    // Trim trailing spaces and dots (Windows does not allow them).
     while (!out.empty() && (out.back() == L' ' || out.back() == L'.')) out.pop_back();
     if (out.size() > maxLen) {
         out.resize(maxLen);
@@ -153,12 +172,15 @@ std::wstring sanitizeFileBase(const std::wstring& in, size_t maxLen = 64) {
 
 std::wstring asciiSlug(const std::wstring& in) {
     std::wstring out;
+    out.reserve(in.size());
     for (wchar_t c : in) {
         if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'-' || c == L'_') out += c;
         else if (c == L' ' || c == L'.') out += L'_';
         else if (c > 127) out += L'_';
     }
-    while (!out.empty() && out.front() == L'_') out.erase(out.begin());
+    size_t first = 0;
+    while (first < out.size() && out[first] == L'_') ++first;
+    if (first) out.erase(0, first);
     while (!out.empty() && out.back() == L'_') out.pop_back();
     if (out.empty()) out = L"file";
     if (out.size() > 40) out.resize(40);
@@ -197,13 +219,19 @@ std::wstring rewriteResourceLinks(const std::wstring& body, const std::function<
     size_t i = 0;
     while (i < body.size()) {
         if (body[i] == L':' && i + 35 <= body.size() && body[i + 1] == L'/') {
-            std::wstring id = body.substr(i + 2, 32);
             bool hex = true;
-            for (wchar_t c : id) {
+            for (size_t j = 0; j < 32; ++j) {
+                wchar_t c = body[i + 2 + j];
                 if (!((c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F'))) { hex = false; break; }
             }
             if (hex) {
-                id = util::lower(id);
+                std::wstring id;
+                id.reserve(32);
+                for (size_t j = 0; j < 32; ++j) {
+                    wchar_t c = body[i + 2 + j];
+                    if (c >= L'A' && c <= L'F') c = (wchar_t)(c + 32);
+                    id += c;
+                }
                 std::wstring rep = replacer(id);
                 if (!rep.empty()) {
                     out += rep;
@@ -229,6 +257,8 @@ std::wstring replaceAllLiteral(std::wstring s, const std::wstring& from, const s
 
 // ------------------------------------------------------------ USTAR archive
 
+// USTAR sizes are octal text; old GNU tar can also store a base-256 value
+// with the high bit of the first byte set.
 long long parseTarSize(const unsigned char* p, size_t n) {
     if (n == 0) return 0;
     if (p[0] & 0x80) {
@@ -262,6 +292,8 @@ bool safeTarName(const std::wstring& raw, std::wstring& out) {
     return true;
 }
 
+// Read the small USTAR subset used by JEX (regular files and GNU long names).
+// PAX extended headers are skipped; JEX item names are short ASCII names.
 bool readTar(const std::string& tar, std::vector<RawFile>& out, std::wstring& err) {
     size_t pos = 0;
     std::wstring longName;
@@ -312,6 +344,8 @@ void tarPutField(char* dst, size_t n, const char* value) {
     memcpy(dst, value, len);
 }
 
+// Write a minimal USTAR archive. Header fields are zero-padded and the
+// checksum is computed with the checksum field itself set to spaces.
 std::string makeTar(const std::vector<RawFile>& entries) {
     std::string tar;
     tar.reserve(entries.size() * 1024);
@@ -359,12 +393,18 @@ std::string makeTar(const std::vector<RawFile>& entries) {
 
 // ------------------------------------------------------- Joplin item format
 
+// Joplin item layout: title line, blank line, optional body, blank line, then
+// "key: value" property lines. The last blank line separates body from props.
 bool parseJoplinItem(const std::wstring& content, RawItem& out, std::wstring& err) {
     std::wstring text = normalizeNewlines(content);
     std::vector<std::wstring> lines = util::split(text, L'\n', true);
     out = RawItem();
+    // Ignore empty lines after the last property (a trailing newline is common
+    // in JEX files written by other Joplin clients).
+    int last = (int)lines.size() - 1;
+    while (last >= 0 && util::trim(lines[(size_t)last]).empty()) --last;
     int sep = -1;
-    for (int i = (int)lines.size() - 1; i >= 0; --i) {
+    for (int i = last; i >= 0; --i) {
         std::wstring line = util::trim(lines[(size_t)i]);
         if (line.empty()) { sep = i; break; }
         size_t p = line.find(L':');
@@ -378,15 +418,14 @@ bool parseJoplinItem(const std::wstring& content, RawItem& out, std::wstring& er
     out.type = util::parseInt(t->second);
     if (out.type == 0) { err = L"Invalid item type."; return false; }
     if (sep > 0) {
-        std::vector<std::wstring> bodyLines(lines.begin(), lines.begin() + sep);
-        out.title = bodyLines.empty() ? L"" : bodyLines[0];
+        out.title = lines[0];
         if (out.type == 1) {
             std::wstring body;
-            for (size_t i = 2; i < bodyLines.size(); ++i) {
+            for (size_t i = 2; i < (size_t)sep; ++i) {
                 if (i > 2) body += L'\n';
-                body += bodyLines[i];
+                body += lines[i];
             }
-            out.body = body;
+            out.body = std::move(body);
         }
     }
     return true;
@@ -523,7 +562,9 @@ ImportResult importRawEntries(Store& store, const std::vector<RawFile>& files) {
         std::wstring name = f.name;
         for (auto& c : name) if (c == L'\\') c = L'/';
         if (util::startsWith(name, L"resources/")) {
-            if (name.find(L'/', 10) == std::wstring::npos) blobs[name] = &f;
+            // JEX resource file names are case-sensitive on some systems; keep
+            // the lookup map lower-case so Windows and Linux imports match.
+            if (name.find(L'/', 10) == std::wstring::npos) blobs[util::lower(name)] = &f;
             continue;
         }
         if (name.find(L'/') != std::wstring::npos) continue;
@@ -576,7 +617,7 @@ ImportResult importRawEntries(Store& store, const std::vector<RawFile>& files) {
         fo.id = maps.folders[f.first];
         fo.title = util::trim(it.title);
         if (fo.title.empty()) fo.title = L"Untitled notebook";
-        auto par = maps.folders.find(propVal(it, L"parent_id"));
+        auto par = maps.folders.find(util::lower(util::trim(propVal(it, L"parent_id"))));
         if (par != maps.folders.end()) fo.parentId = par->second;
         fo.created = propTime(it, L"created_time", now);
         fo.updated = propTime(it, L"updated_time", fo.created);
@@ -637,7 +678,7 @@ ImportResult importRawEntries(Store& store, const std::vector<RawFile>& files) {
         r.blobUpdated = r.updated;
         const RawFile* blob = nullptr;
         auto findBlob = [&](const std::wstring& n) -> const RawFile* {
-            auto b = blobs.find(n);
+            auto b = blobs.find(util::lower(n));
             return b == blobs.end() ? nullptr : b->second;
         };
         if (!r.fileExtension.empty()) blob = findBlob(L"resources/" + oldId + L"." + r.fileExtension);
@@ -669,6 +710,15 @@ ImportResult importRawEntries(Store& store, const std::vector<RawFile>& files) {
         std::wstring oldId = itemIdOf(kv.second, kv.first);
         if (!oldId.empty()) maps.notes[oldId] = util::uuid32();
     }
+    auto remapLinks = [&](const std::wstring& body) -> std::wstring {
+        return rewriteResourceLinks(body, [&](const std::wstring& old) -> std::wstring {
+            auto r = maps.resources.find(old);
+            if (r != maps.resources.end()) return L":/" + r->second;
+            auto nn = maps.notes.find(old);
+            if (nn != maps.notes.end()) return L":/" + nn->second;
+            return L"";
+        });
+    };
     for (const auto& kv : items) {
         if (kv.second.type != 1) continue;
         const RawItem& it = kv.second;
@@ -694,18 +744,9 @@ ImportResult importRawEntries(Store& store, const std::vector<RawFile>& files) {
         n.favorite = propInt(it, L"favorite") != 0;
         n.source = propVal(it, L"source", L"jopxp");
         n.sourceApplication = propVal(it, L"source_application", L"net.jopxp");
-        if (n.parentId.empty()) {
-            if (n.deletedTime > 0) n.parentId = getImportedFolder();
-            else n.parentId = getImportedFolder();
-        }
+        if (n.parentId.empty()) n.parentId = getImportedFolder();
         // Re-point links to resources and notes at their new local IDs.
-        n.body = rewriteResourceLinks(n.body, [&](const std::wstring& old) -> std::wstring {
-            auto r = maps.resources.find(old);
-            if (r != maps.resources.end()) return L":/" + r->second;
-            auto nn = maps.notes.find(old);
-            if (nn != maps.notes.end()) return L":/" + nn->second;
-            return L"";
-        });
+        n.body = remapLinks(n.body);
         if (store.importNote(n)) {
             store.syncNoteResources(n.id);
             ++res.notes;
@@ -742,7 +783,7 @@ ImportResult importRawEntries(Store& store, const std::vector<RawFile>& files) {
         rv.id = util::uuid32(); rv.noteId = nn->second;
         auto pf = maps.folders.find(util::lower(util::trim(propVal(it, L"parent_id"))));
         if (pf != maps.folders.end()) rv.parentId = pf->second;
-        rv.title = it.title; rv.body = it.body;
+        rv.title = it.title; rv.body = remapLinks(it.body);
         rv.created = propTime(it, L"created_time", now);
         rv.updated = propTime(it, L"updated_time", rv.created);
         store.importRevision(rv);
@@ -998,6 +1039,7 @@ std::wstring markdownForNote(Store& store, const Note& n, const std::wstring& no
 // ---------------------------------------------------------- extra importers
 
 std::wstring decodeHtmlEntities(const std::wstring& in) {
+    if (in.find(L'&') == std::wstring::npos) return in;
     std::wstring out;
     out.reserve(in.size());
     for (size_t i = 0; i < in.size(); ++i) {
@@ -1019,7 +1061,7 @@ std::wstring decodeHtmlEntities(const std::wstring& in) {
         else if (!ent.empty() && ent[0] == L'#') {
             wchar_t* endp = nullptr;
             long v = (ent.size() > 1 && ent[1] == L'x') ? wcstol(ent.c_str() + 2, &endp, 16) : wcstol(ent.c_str() + 1, &endp, 10);
-            if (endp && *endp == 0 && v > 0 && v <= 0x10FFFF) {
+            if (endp && *endp == 0 && v > 0 && v <= 0x10FFFF && !(v >= 0xD800 && v <= 0xDFFF)) {
                 if (v <= 0xFFFF) out += (wchar_t)v;
                 else { long u = v - 0x10000; out += (wchar_t)(0xD800 + (u >> 10)); out += (wchar_t)(0xDC00 + (u & 0x3FF)); }
             } else { out += in[i]; continue; }
@@ -1118,27 +1160,51 @@ std::wstring extForMime(const std::wstring& mime) {
     return L"";
 }
 
+// Parse one attribute from the text after a tag name. This skips quoted
+// attribute values, so a name like "href" inside alt="..." is not matched.
 std::wstring htmlAttr(const std::wstring& tag, const std::wstring& name) {
-    std::wstring low = util::lower(tag);
-    std::wstring key = util::lower(name);
-    size_t pos = 0;
-    while ((pos = low.find(key, pos)) != std::wstring::npos) {
-        bool beforeOk = (pos == 0) || !(iswalnum(low[pos - 1]) || low[pos - 1] == L'-' || low[pos - 1] == L'_');
-        size_t p = pos + key.size();
-        while (p < low.size() && (low[p] == L' ' || low[p] == L'\t' || low[p] == L'\r' || low[p] == L'\n')) ++p;
-        if (!beforeOk || p >= low.size() || low[p] != L'=') { pos += key.size(); continue; }
-        ++p;
-        while (p < low.size() && (low[p] == L' ' || low[p] == L'\t' || low[p] == L'\r' || low[p] == L'\n')) ++p;
-        if (p >= low.size()) return L"";
-        wchar_t q = tag[p];
-        if (q == L'"' || q == L'\'') {
-            size_t end = tag.find(q, p + 1);
-            if (end == std::wstring::npos) return decodeHtmlEntities(tag.substr(p + 1));
-            return decodeHtmlEntities(tag.substr(p + 1, end - p - 1));
+    const std::wstring key = util::lower(name);
+    auto isSpace = [](wchar_t c) { return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n'; };
+    auto lowerAscii = [](wchar_t c) { return (c >= L'A' && c <= L'Z') ? (wchar_t)(c + 32) : c; };
+    auto matchesName = [&](size_t start, size_t end) {
+        if (end - start != key.size()) return false;
+        for (size_t i = 0; i < key.size(); ++i) {
+            if (lowerAscii(tag[start + i]) != key[i]) return false;
         }
-        size_t end = p;
-        while (end < tag.size() && tag[end] != L' ' && tag[end] != L'\t' && tag[end] != L'\r' && tag[end] != L'\n' && tag[end] != L'>' && tag[end] != L'/') ++end;
-        return decodeHtmlEntities(tag.substr(p, end - p));
+        return true;
+    };
+    size_t i = 0;
+    while (i < tag.size()) {
+        while (i < tag.size() && isSpace(tag[i])) ++i;
+        if (i >= tag.size()) break;
+        if (tag[i] == L'/') { ++i; continue; }
+        size_t nameStart = i;
+        while (i < tag.size() && !isSpace(tag[i]) && tag[i] != L'=' && tag[i] != L'/' && tag[i] != L'>') ++i;
+        size_t nameEnd = i;
+        while (i < tag.size() && isSpace(tag[i])) ++i;
+        bool hasValue = i < tag.size() && tag[i] == L'=';
+        size_t valStart = 0, valEnd = 0;
+        if (hasValue) {
+            ++i;
+            while (i < tag.size() && isSpace(tag[i])) ++i;
+            if (i < tag.size() && (tag[i] == L'"' || tag[i] == L'\'')) {
+                wchar_t q = tag[i++];
+                valStart = i;
+                while (i < tag.size() && tag[i] != q) ++i;
+                valEnd = i;
+                if (i < tag.size()) ++i;
+            } else {
+                valStart = i;
+                while (i < tag.size() && !isSpace(tag[i]) && tag[i] != L'>') ++i;
+                valEnd = i;
+            }
+        } else if (nameEnd == nameStart) {
+            ++i;
+            continue;
+        }
+        if (matchesName(nameStart, nameEnd)) {
+            return hasValue ? decodeHtmlEntities(tag.substr(valStart, valEnd - valStart)) : L"";
+        }
     }
     return L"";
 }
@@ -1164,6 +1230,8 @@ std::wstring removeHtmlBlock(const std::wstring& html, const std::wstring& tagNa
     return out;
 }
 
+// Convert common HTML tags to Markdown. Scripts and styles are removed first
+// so their text never leaks into the note body.
 std::wstring htmlToMarkdown(const std::wstring& htmlIn,
                             const std::function<std::wstring(const std::wstring& hash, const std::wstring& type)>& mediaResolver,
                             const std::function<std::wstring(const std::wstring&)>& srcResolver) {
@@ -1172,7 +1240,6 @@ std::wstring htmlToMarkdown(const std::wstring& htmlIn,
         std::wstring out;
         bool inPre = false;
         bool pendingSpace = false;
-        std::wstring href;
         std::vector<std::wstring> linkStack;
         std::vector<std::wstring> lists;
         std::vector<int> listCounts;
@@ -1226,7 +1293,6 @@ std::wstring htmlToMarkdown(const std::wstring& htmlIn,
             if (inner.empty() || inner[0] == L'!' || inner[0] == L'?') continue;
             bool closing = inner[0] == L'/';
             if (closing) inner.erase(0, 1);
-            bool selfClose = !inner.empty() && inner.back() == L'/';
             size_t sp = inner.find_first_of(L" \t\r\n/");
             std::wstring name = util::lower(sp == std::wstring::npos ? inner : inner.substr(0, sp));
             std::wstring tagText = sp == std::wstring::npos ? L"" : inner.substr(sp);
@@ -1295,7 +1361,6 @@ std::wstring htmlToMarkdown(const std::wstring& htmlIn,
             } else if (name == L"td" || name == L"th") {
                 if (!closing) { st.flushSpace(); if (!st.out.empty() && st.out.back() != L'\n') st.out += L" | "; }
             }
-            (void)selfClose;
         } else {
             size_t next = html.find(L'<', i);
             if (next == std::wstring::npos) next = n;
@@ -1306,31 +1371,6 @@ std::wstring htmlToMarkdown(const std::wstring& htmlIn,
     std::wstring out = normalizeNewlines(util::trim(st.out));
     if (!out.empty()) out += L"\n";
     return out;
-}
-
-std::wstring extractHtmlBody(const std::wstring& html) {
-    std::wstring low = util::lower(html);
-    size_t b = low.find(L"<body");
-    if (b == std::wstring::npos) return html;
-    size_t gt = low.find(L'>', b);
-    if (gt == std::wstring::npos) return html;
-    size_t e = low.find(L"</body", gt + 1);
-    return html.substr(gt + 1, e == std::wstring::npos ? std::wstring::npos : e - gt - 1);
-}
-
-std::wstring extractHtmlTitle(const std::wstring& html) {
-    std::wstring low = util::lower(html);
-    size_t t = low.find(L"<title");
-    if (t == std::wstring::npos) return L"";
-    size_t gt = low.find(L'>', t);
-    if (gt == std::wstring::npos) return L"";
-    size_t e = low.find(L"</title", gt + 1);
-    if (e == std::wstring::npos) return L"";
-    return util::trim(decodeHtmlEntities(html.substr(gt + 1, e - gt - 1)));
-}
-
-std::wstring decodeTextBytes(const std::string& bytes) {
-    return util::decodeTextBytes(bytes);
 }
 
 size_t findTagCI(const std::wstring& low, const std::wstring& tagLower, size_t from, size_t* contentStart) {
@@ -1347,12 +1387,48 @@ size_t findTagCI(const std::wstring& low, const std::wstring& tagLower, size_t f
     return std::wstring::npos;
 }
 
+size_t findCloseTagCI(const std::wstring& low, const std::wstring& tagLower, size_t from) {
+    std::wstring pat = L"</" + tagLower;
+    size_t pos = from;
+    while ((pos = low.find(pat, pos)) != std::wstring::npos) {
+        size_t after = pos + pat.size();
+        if (after >= low.size() || iswalnum(low[after]) || low[after] == L'-' || low[after] == L'_') { pos = after; continue; }
+        return pos;
+    }
+    return std::wstring::npos;
+}
+
+std::wstring extractHtmlBody(const std::wstring& html) {
+    std::wstring low = util::lower(html);
+    size_t b = findTagCI(low, L"body", 0, nullptr);
+    if (b == std::wstring::npos) return html;
+    size_t gt = low.find(L'>', b);
+    if (gt == std::wstring::npos) return html;
+    size_t e = findCloseTagCI(low, L"body", gt + 1);
+    return html.substr(gt + 1, e == std::wstring::npos ? std::wstring::npos : e - gt - 1);
+}
+
+std::wstring extractHtmlTitle(const std::wstring& html) {
+    std::wstring low = util::lower(html);
+    size_t t = findTagCI(low, L"title", 0, nullptr);
+    if (t == std::wstring::npos) return L"";
+    size_t gt = low.find(L'>', t);
+    if (gt == std::wstring::npos) return L"";
+    size_t e = findCloseTagCI(low, L"title", gt + 1);
+    if (e == std::wstring::npos) return L"";
+    return util::trim(decodeHtmlEntities(html.substr(gt + 1, e - gt - 1)));
+}
+
+std::wstring decodeTextBytes(const std::string& bytes) {
+    return util::decodeTextBytes(bytes);
+}
+
 std::wstring xmlValue(const std::wstring& block, const std::wstring& tag) {
     std::wstring low = util::lower(block);
     std::wstring tl = util::lower(tag);
     size_t cs = 0;
     if (findTagCI(low, tl, 0, &cs) == std::wstring::npos) return L"";
-    size_t e = low.find(L"</" + tl, cs);
+    size_t e = findCloseTagCI(low, tl, cs);
     if (e == std::wstring::npos) return L"";
     std::wstring v = util::trim(block.substr(cs, e - cs));
     if (util::startsWith(v, L"<![CDATA[")) {
@@ -1368,7 +1444,11 @@ int64_t parseEnexTime(const std::wstring& text) {
     std::wstring t = util::trim(text);
     int Y = 0, M = 0, D = 0, h = 0, m = 0, s = 0;
     if (swscanf(t.c_str(), L"%4d%2d%2dT%2d%2d%2d", &Y, &M, &D, &h, &m, &s) < 3) return 0;
-    if (M < 1 || M > 12 || D < 1 || D > 31) return 0;
+    static const int kDays[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    bool leap = (Y % 4 == 0 && (Y % 100 != 0 || Y % 400 == 0));
+    int maxDay = M == 2 && leap ? 29 : (M >= 1 && M <= 12 ? kDays[M - 1] : 0);
+    if (Y < 1 || M < 1 || M > 12 || D < 1 || D > maxDay || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) return 0;
+    // Convert the civil date to days since the Unix epoch (Howard Hinnant's algorithm).
     int y = Y - (M <= 2 ? 1 : 0);
     int era = (y >= 0 ? y : y - 399) / 400;
     unsigned yoe = (unsigned)(y - era * 400);
@@ -1379,6 +1459,8 @@ int64_t parseEnexTime(const std::wstring& text) {
     return ms > 0 ? (int64_t)ms : 0;
 }
 
+// Parse CSV with quoted fields and doubled quotes. CRLF, LF and lone CR
+// line endings are accepted.
 std::vector<std::vector<std::wstring>> parseCsv(const std::wstring& text) {
     std::vector<std::vector<std::wstring>> rows;
     std::vector<std::wstring> row;
@@ -1393,8 +1475,10 @@ std::vector<std::vector<std::wstring>> parseCsv(const std::wstring& text) {
             } else field += c;
         } else if (c == L'"') inQ = true;
         else if (c == L',') { row.push_back(field); field.clear(); }
-        else if (c == L'\r') { /* handled with \n */ }
-        else if (c == L'\n') { row.push_back(field); field.clear(); rows.push_back(row); row.clear(); }
+        else if (c == L'\r') {
+            if (i + 1 < text.size() && text[i + 1] == L'\n') continue;
+            row.push_back(field); field.clear(); rows.push_back(row); row.clear();
+        } else if (c == L'\n') { row.push_back(field); field.clear(); rows.push_back(row); row.clear(); }
         else field += c;
     }
     if (!field.empty() || !row.empty()) { row.push_back(field); rows.push_back(row); }
@@ -1429,15 +1513,17 @@ std::wstring csvToMarkdown(const std::wstring& text, bool& ok) {
     };
     std::wstring out;
     for (size_t r = start; r < rows.size(); ++r) {
+        std::vector<std::wstring> cells;
+        cells.reserve(cols);
         bool any = false;
-        for (size_t c = 0; c < cols && c < rows[r].size(); ++c) if (!cell(rows[r][c]).empty()) { any = true; break; }
-        if (!any) continue;
-        out += L"|";
         for (size_t c = 0; c < cols; ++c) {
             std::wstring v = c < rows[r].size() ? cell(rows[r][c]) : L"";
-            out += L" " + v + L" |";
-            if (r == start && c < cols && v.empty()) { /* keep empty header cell */ }
+            if (!v.empty()) any = true;
+            cells.push_back(std::move(v));
         }
+        if (!any) continue;
+        out += L"|";
+        for (size_t c = 0; c < cols; ++c) out += L" " + cells[c] + L" |";
         out += L"\n";
         if (r == start) {
             out += L"|";
@@ -1461,7 +1547,7 @@ ImportResult importHtmlSingle(Store& store, const std::wstring& file, const std:
     if (title.empty()) title = util::fileNameNoExt(util::baseName(file));
     if (title.empty()) title = L"Untitled";
     std::wstring dir = util::parentDir(file);
-    bool anyRes = false;
+    std::unordered_map<std::wstring, std::wstring> srcCache;
     auto srcResolver = [&](const std::wstring& src) -> std::wstring {
         std::wstring s = util::trim(src);
         if (s.empty()) return L"";
@@ -1479,6 +1565,9 @@ ImportResult importHtmlSingle(Store& store, const std::wstring& file, const std:
         if (absolute) return s;
         std::wstring full = util::joinPath(dir, rel);
         if (!util::isPathInside(dir, full)) return s;
+        std::wstring key = util::lower(fullPathOf(full));
+        auto cached = srcCache.find(key);
+        if (cached != srcCache.end()) return cached->second;
         if (!util::fileExists(full)) return s;
         std::string data;
         if (!util::readFile(full, data)) return s;
@@ -1486,11 +1575,11 @@ ImportResult importHtmlSingle(Store& store, const std::wstring& file, const std:
         std::wstring rid = store.addResourceFromData(L"", util::baseName(full), data, &err);
         if (rid.empty()) return s;
         ++res.resources;
-        anyRes = true;
-        return L":/" + rid;
+        std::wstring link = L":/" + rid;
+        srcCache[key] = link;
+        return link;
     };
     std::wstring body = htmlToMarkdown(extractHtmlBody(html), nullptr, srcResolver);
-    (void)anyRes;
     int64_t now = util::nowMs();
     Note n;
     n.id = util::uuid32(); n.parentId = folderId; n.title = title; n.body = body;
@@ -1530,6 +1619,29 @@ ImportResult importTextSingle(Store& store, const std::wstring& file, const std:
     return res;
 }
 
+// Find folders whose tree contains at least one file matching the predicate.
+// Used to skip empty folders and to fail before creating any notebooks.
+std::set<std::wstring> foldersWithMatchingFiles(const std::wstring& root,
+                                                const std::function<bool(const std::wstring&)>& match) {
+    std::set<std::wstring> result;
+    std::function<bool(const std::wstring&, int)> scan = [&](const std::wstring& cur, int depth) -> bool {
+        if (depth > 32) return false;
+        bool any = false;
+        for (const auto& name : util::listDir(cur, false)) {
+            if (match(name)) { any = true; break; }
+        }
+        for (const auto& sub : util::listDir(cur, true)) {
+            std::wstring low = util::lower(sub);
+            if (util::startsWith(low, L".") || low == L"_resources") continue;
+            if (scan(util::joinPath(cur, sub), depth + 1)) any = true;
+        }
+        if (any) result.insert(util::lower(fullPathOf(cur)));
+        return any;
+    };
+    scan(root, 0);
+    return result;
+}
+
 } // namespace
 
 // ============================================================================
@@ -1546,7 +1658,6 @@ ImportResult importJex(Store& store, const std::wstring& jexFile) {
     if (!readTar(bytes, entries, err)) return ImportResult::fail(err);
     if (entries.empty()) return ImportResult::fail(L"The archive is empty or not a valid JEX file.");
     ImportResult r = importRawEntries(store, entries);
-    if (!r.error.empty() && !r.ok) return r;
     if (!r.ok) return r;
     if (r.notes == 0 && r.folders == 0 && r.tags == 0 && r.resources == 0)
         return ImportResult::fail(L"No Joplin items were found in the archive.");
@@ -1602,6 +1713,9 @@ ImportResult importEnex(Store& store, const std::wstring& enexFile) {
         if (!folderId.empty()) ++res.folders;
         return folderId;
     };
+    // Cache existing tags for the whole import instead of reloading them for
+    // every <tag> element of every note.
+    std::vector<Tag> allTags = store.tags();
     size_t pos = 0;
     while (true) {
         size_t s1 = low.find(L"<note>", pos);
@@ -1682,14 +1796,22 @@ ImportResult importEnex(Store& store, const std::wstring& enexFile) {
         while (true) {
             size_t ts = 0;
             if (findTagCI(clow, L"tag", tp, &ts) == std::wstring::npos) break;
-            size_t te = clow.find(L"</tag", ts);
+            size_t te = findCloseTagCI(clow, L"tag", ts);
             if (te == std::wstring::npos) break;
             std::wstring tname = util::trim(decodeHtmlEntities(clean.substr(ts, te - ts)));
             tp = te + 5;
             if (tname.empty()) continue;
             std::wstring tid;
-            for (const Tag& old : store.tags()) if (util::lower(old.title) == util::lower(tname)) { tid = old.id; break; }
-            if (tid.empty()) { tid = store.addTag(tname); if (!tid.empty()) ++res.tags; }
+            for (const Tag& old : allTags) if (util::lower(old.title) == util::lower(tname)) { tid = old.id; break; }
+            if (tid.empty()) {
+                tid = store.addTag(tname);
+                if (!tid.empty()) {
+                    ++res.tags;
+                    Tag added;
+                    added.id = tid; added.title = tname;
+                    allTags.push_back(std::move(added));
+                }
+            }
             if (!tid.empty() && std::find(tagIds.begin(), tagIds.end(), tid) == tagIds.end()) tagIds.push_back(tid);
         }
         if (!tagIds.empty()) store.setNoteTags(n.id, tagIds);
@@ -1705,6 +1827,9 @@ ImportResult importHtmlFiles(Store& store, const std::wstring& path) {
     if (!isFile && !isDir) return ImportResult::fail(L"File or folder not found: " + path);
     std::wstring rootTitle = isFile ? util::fileNameNoExt(util::baseName(path)) : util::baseName(path);
     if (rootTitle.empty()) rootTitle = L"Imported";
+    auto isHtmlName = [](const std::wstring& name) -> bool {
+        return endsWithNoCase(name, L".html") || endsWithNoCase(name, L".htm");
+    };
     ImportResult res = ImportResult::success();
     if (isFile) {
         std::wstring folderId = store.addFolder(rootTitle, L"");
@@ -1712,6 +1837,8 @@ ImportResult importHtmlFiles(Store& store, const std::wstring& path) {
         ++res.folders;
         importHtmlSingle(store, path, folderId, res);
     } else {
+        std::set<std::wstring> withFiles = foldersWithMatchingFiles(path, isHtmlName);
+        if (withFiles.empty()) return ImportResult::fail(L"No HTML files were found.");
         std::function<void(const std::wstring&, const std::wstring&, const std::wstring&, int)> walk;
         walk = [&](const std::wstring& curDir, const std::wstring& nbTitle, const std::wstring& parentNb, int depth) {
             if (depth > 32) {
@@ -1726,7 +1853,7 @@ ImportResult importHtmlFiles(Store& store, const std::wstring& path) {
                 return folderId;
             };
             for (const auto& name : util::listDir(curDir, false)) {
-                if (!endsWithNoCase(name, L".html") && !endsWithNoCase(name, L".htm")) continue;
+                if (!isHtmlName(name)) continue;
                 std::wstring fid = ensureFolder();
                 if (fid.empty()) continue;
                 importHtmlSingle(store, util::joinPath(curDir, name), fid, res);
@@ -1734,7 +1861,9 @@ ImportResult importHtmlFiles(Store& store, const std::wstring& path) {
             for (const auto& sub : util::listDir(curDir, true)) {
                 std::wstring low = util::lower(sub);
                 if (util::startsWith(low, L".") || low == L"_resources") continue;
-                walk(util::joinPath(curDir, sub), sub, ensureFolder(), depth + 1);
+                std::wstring fullSub = util::joinPath(curDir, sub);
+                if (!withFiles.count(util::lower(fullPathOf(fullSub)))) continue;
+                walk(fullSub, sub, ensureFolder(), depth + 1);
             }
         };
         walk(path, rootTitle, L"", 0);
@@ -1765,6 +1894,8 @@ ImportResult importTextFiles(Store& store, const std::wstring& path) {
         ++res.folders;
         importTextSingle(store, path, folderId, res);
     } else {
+        std::set<std::wstring> withFiles = foldersWithMatchingFiles(path, isTextName);
+        if (withFiles.empty()) return ImportResult::fail(L"No text files were found.");
         std::function<void(const std::wstring&, const std::wstring&, const std::wstring&, int)> walk;
         walk = [&](const std::wstring& curDir, const std::wstring& nbTitle, const std::wstring& parentNb, int depth) {
             if (depth > 32) {
@@ -1787,7 +1918,9 @@ ImportResult importTextFiles(Store& store, const std::wstring& path) {
             for (const auto& sub : util::listDir(curDir, true)) {
                 std::wstring low = util::lower(sub);
                 if (util::startsWith(low, L".") || low == L"_resources") continue;
-                walk(util::joinPath(curDir, sub), sub, ensureFolder(), depth + 1);
+                std::wstring fullSub = util::joinPath(curDir, sub);
+                if (!withFiles.count(util::lower(fullPathOf(fullSub)))) continue;
+                walk(fullSub, sub, ensureFolder(), depth + 1);
             }
         };
         walk(path, rootTitle, L"", 0);
@@ -1826,16 +1959,27 @@ ImportResult importNotionFiles(Store& store, const std::wstring& dir) {
             return mdRes;
         }
     }
+    bool csvFolderFailed = false;
     if (hasCsv) {
+        // Create the CSV notebook only when a valid table is imported, so a
+        // failed CSV import does not leave an empty notebook behind.
         std::wstring folderId;
-        for (const Folder& f : store.folders()) {
-            if (f.parentId.empty() && util::lower(f.title) == util::lower(rootTitle)) { folderId = f.id; break; }
-        }
-        if (folderId.empty()) {
+        bool lookedUp = false;
+        auto ensureFolder = [&]() -> std::wstring {
+            if (!folderId.empty()) return folderId;
+            if (csvFolderFailed) return L"";
+            if (!lookedUp) {
+                lookedUp = true;
+                for (const Folder& f : store.folders()) {
+                    if (f.parentId.empty() && util::lower(f.title) == util::lower(rootTitle)) { folderId = f.id; break; }
+                }
+                if (!folderId.empty()) return folderId;
+            }
             folderId = store.addFolder(rootTitle, L"");
             if (!folderId.empty()) ++res.folders;
-        }
-        if (folderId.empty()) return ImportResult::fail(L"Cannot create notebook: " + rootTitle);
+            else csvFolderFailed = true;
+            return folderId;
+        };
         std::function<void(const std::wstring&, int)> walk;
         walk = [&](const std::wstring& cur, int depth) {
             if (depth > 32) {
@@ -1854,9 +1998,14 @@ ImportResult importNotionFiles(Store& store, const std::wstring& dir) {
                 if (!ok) { ++res.skipped; continue; }
                 std::wstring title = util::fileNameNoExt(name);
                 if (title.empty()) title = L"Table";
+                std::wstring fid = ensureFolder();
+                if (fid.empty()) {
+                    if (res.warnings.size() < 60) res.warnings.push_back(L"Cannot create notebook: " + rootTitle);
+                    continue;
+                }
                 int64_t now = util::nowMs();
                 Note n;
-                n.id = util::uuid32(); n.parentId = folderId; n.title = title; n.body = body;
+                n.id = util::uuid32(); n.parentId = fid; n.title = title; n.body = body;
                 n.created = n.updated = n.userCreated = n.userUpdated = now;
                 n.source = L"notion"; n.sourceApplication = L"net.jopxp";
                 if (!store.importNote(n)) {
@@ -1873,7 +2022,10 @@ ImportResult importNotionFiles(Store& store, const std::wstring& dir) {
         };
         walk(dir, 0);
     }
-    if (res.notes == 0) return ImportResult::fail(L"No Notion Markdown or CSV files were found in this folder.");
+    if (res.notes == 0) {
+        if (csvFolderFailed) return ImportResult::fail(L"Cannot create notebook: " + rootTitle);
+        return ImportResult::fail(L"No Notion Markdown or CSV files were found in this folder.");
+    }
     return res;
 }
 
@@ -1885,7 +2037,7 @@ ExportResult exportMarkdownDir(Store& store, const std::wstring& dir) {
 
     auto folders = store.folders();
     std::vector<Note> active;
-    for (const Note& n : store.allNotes()) if (n.deletedTime == 0) active.push_back(n);
+    for (Note& n : store.allNotes()) if (n.deletedTime == 0) active.push_back(std::move(n));
 
     std::map<std::wstring, std::vector<Folder>> children;
     std::set<std::wstring> known;
@@ -1900,9 +2052,9 @@ ExportResult exportMarkdownDir(Store& store, const std::wstring& dir) {
 
     std::map<std::wstring, std::vector<Note>> notesByFolder;
     std::vector<Note> orphans;
-    for (const Note& n : active) {
-        if (known.count(n.parentId)) notesByFolder[n.parentId].push_back(n);
-        else orphans.push_back(n);
+    for (Note& n : active) {
+        if (known.count(n.parentId)) notesByFolder[n.parentId].push_back(std::move(n));
+        else orphans.push_back(std::move(n));
     }
 
     std::map<std::wstring, std::wstring> folderRelDir;
@@ -1910,7 +2062,6 @@ ExportResult exportMarkdownDir(Store& store, const std::wstring& dir) {
     std::map<std::wstring, std::set<std::wstring>> usedNames; // parent rel dir -> names
     std::set<std::wstring> copiedPaths;
     std::set<std::wstring> visited;
-    std::wstring usedOrphansDir;
 
     std::function<bool(const std::wstring&, const std::wstring&)> exportFolder;
     exportFolder = [&](const std::wstring& folderId, const std::wstring& parentRel) -> bool {
@@ -1953,7 +2104,6 @@ ExportResult exportMarkdownDir(Store& store, const std::wstring& dir) {
         std::wstring name = uniqueFileName(usedNames[L""], L"Unsorted", L"");
         std::wstring fullDir = util::joinPath(dir, name);
         if (!util::ensureDir(fullDir)) { res.ok = false; res.error = L"Cannot create folder: " + fullDir; return res; }
-        usedOrphansDir = name;
         std::set<std::wstring> used;
         for (const Note& n : orphans) {
             std::wstring title = n.title.empty() ? md::defaultTitle(n.body) : n.title;
@@ -2000,10 +2150,11 @@ ExportResult exportMarkdownDir(Store& store, const std::wstring& dir) {
         for (const Note& n : orphans) {
             auto nf = noteRelFile.find(n.id);
             if (nf == noteRelFile.end()) continue;
-            index += L"- [" + (n.title.empty() ? md::defaultTitle(n.body) : n.title) + L"](" + util::urlEncode(nf->second) + L")\n";
+            std::wstring title = n.title.empty() ? md::defaultTitle(n.body) : n.title;
+            if (title.empty()) title = L"Untitled";
+            index += L"- [" + title + L"](" + util::urlEncode(nf->second) + L")\n";
         }
         index += L"\n";
-        (void)usedOrphansDir;
     }
     if (!util::writeFileText(util::joinPath(dir, L"index.md"), index)) {
         res.ok = false; res.error = L"Cannot write index.md.";
@@ -2019,6 +2170,8 @@ ImportResult importMarkdownDir(Store& store, const std::wstring& dir, const std:
     while (rootFull.size() > 3 && (rootFull.back() == L'\\' || rootFull.back() == L'/')) rootFull.pop_back();
 
     static const int kMaxDepth = 32;
+    // Load tags once; new tags are appended to this cache as they are added.
+    std::vector<Tag> existingTags = store.tags();
     // Recursive walker where the notebook title is explicit.
     std::function<void(const std::wstring&, const std::wstring&, const std::wstring&, int)> walkDir;
     walkDir = [&](const std::wstring& curDir, const std::wstring& notebookTitle, const std::wstring& parentNotebook, int depth) {
@@ -2057,7 +2210,6 @@ ImportResult importMarkdownDir(Store& store, const std::wstring& dir, const std:
 
             std::wstring body;
             FrontMatter fm = parseFrontMatter(text, body);
-            body = normalizeNewlines(body);
             std::wstring noteTitle = fm.title;
             if (noteTitle.empty()) noteTitle = md::defaultTitle(body);
             if (noteTitle.empty()) noteTitle = util::fileNameNoExt(name);
@@ -2090,7 +2242,6 @@ ImportResult importMarkdownDir(Store& store, const std::wstring& dir, const std:
             }
             store.syncNoteResources(n.id);
             std::vector<std::wstring> tagIds;
-            auto existingTags = store.tags();
             for (const auto& tg : fm.tags) {
                 std::wstring t = util::trim(tg);
                 if (t.empty()) continue;
@@ -2102,7 +2253,9 @@ ImportResult importMarkdownDir(Store& store, const std::wstring& dir, const std:
                 }
                 std::wstring tid = store.addTag(t);
                 if (!tid.empty()) {
-                    existingTags.push_back(store.tag(tid));
+                    Tag added;
+                    added.id = tid; added.title = t;
+                    existingTags.push_back(std::move(added));
                     if (std::find(tagIds.begin(), tagIds.end(), tid) == tagIds.end()) tagIds.push_back(tid);
                     ++res.tags;
                 }
@@ -2166,19 +2319,19 @@ ExportResult exportHtmlDir(Store& store, const std::wstring& dir) {
 
     auto folders = store.folders();
     std::vector<Note> active;
-    for (const Note& n : store.allNotes()) if (n.deletedTime == 0) active.push_back(n);
+    for (Note& n : store.allNotes()) if (n.deletedTime == 0) active.push_back(std::move(n));
     std::map<std::wstring, Folder> fmap;
     for (const Folder& f : folders) fmap[f.id] = f;
 
     std::set<std::wstring> usedPages;
     std::map<std::wstring, std::wstring> pageName;
     std::map<std::wstring, std::vector<Note>> notesByFolder;
-    for (const Note& n : active) {
-        notesByFolder[n.parentId].push_back(n);
+    for (Note& n : active) {
         std::wstring title = n.title.empty() ? md::defaultTitle(n.body) : n.title;
         if (title.empty()) title = L"Untitled";
         std::wstring base = sanitizeFileBase(title, 48) + L"-" + util::lower(n.id.substr(0, std::min<size_t>(8, n.id.size())));
         pageName[n.id] = uniqueFileName(usedPages, base, L".html");
+        notesByFolder[n.parentId].push_back(std::move(n));
     }
 
     std::wstring resDir = util::joinPath(dir, L"_resources");
@@ -2246,13 +2399,19 @@ ExportResult exportHtmlDir(Store& store, const std::wstring& dir) {
         idx += L"</div>\n";
     };
     for (const Folder& f : folders) addNotebook(f);
-    std::vector<Note> orphans;
+    std::vector<const Note*> orphans;
     auto oit = notesByFolder.find(L"");
-    if (oit != notesByFolder.end()) orphans = oit->second;
-    for (const auto& kv : notesByFolder) if (!fmap.count(kv.first) && !kv.first.empty()) orphans.insert(orphans.end(), kv.second.begin(), kv.second.end());
+    if (oit != notesByFolder.end()) {
+        for (const Note& n : oit->second) orphans.push_back(&n);
+    }
+    for (const auto& kv : notesByFolder) {
+        if (fmap.count(kv.first) || kv.first.empty()) continue;
+        for (const Note& n : kv.second) orphans.push_back(&n);
+    }
     if (!orphans.empty()) {
         idx += L"<div class=\"notebook\"><h2>Unsorted</h2>\n<ul class=\"notes\">\n";
-        for (const Note& n : orphans) {
+        for (const Note* np : orphans) {
+            const Note& n = *np;
             std::wstring nt = n.title.empty() ? md::defaultTitle(n.body) : n.title;
             if (nt.empty()) nt = L"Untitled";
             idx += L"<li><a href=\"" + util::htmlEscape(util::urlEncode(pageName[n.id])) + L"\">" + util::htmlEscape(nt) + L"</a><span class=\"date\">" + util::htmlEscape(util::formatDateTime(n.updated, false, true)) + L"</span></li>\n";

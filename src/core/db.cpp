@@ -9,7 +9,7 @@ namespace {
 
 class Stmt {
 public:
-    Stmt(sqlite3* db, const std::string& sql) : db_(db) {
+    Stmt(sqlite3* db, const std::string& sql) {
         if (sqlite3_prepare_v2(db, sql.c_str(), -1, &st_, nullptr) != SQLITE_OK) st_ = nullptr;
     }
     ~Stmt() { if (st_) sqlite3_finalize(st_); }
@@ -18,7 +18,9 @@ public:
     bool ok() const { return st_ != nullptr; }
     sqlite3_stmt* get() const { return st_; }
     void bindText(int i, const std::wstring& s) {
-        sqlite3_bind_text16(st_, i, s.c_str(), (int)(s.size() * sizeof(wchar_t)), SQLITE_TRANSIENT);
+        // Bind UTF-8 so it works with 2-byte and 4-byte wchar_t.
+        std::string u = util::narrow(s);
+        sqlite3_bind_text(st_, i, u.c_str(), (int)u.size(), SQLITE_TRANSIENT);
     }
     void bindInt(int i, int64_t v) { sqlite3_bind_int64(st_, i, v); }
     void bindNull(int i) { sqlite3_bind_null(st_, i); }
@@ -27,15 +29,14 @@ public:
     bool row() { return step() == SQLITE_ROW; }
     bool done() { return step() == SQLITE_DONE; }
     std::wstring text(int c) const {
-        const void* p = sqlite3_column_text16(st_, c);
-        int n = sqlite3_column_bytes16(st_, c) / (int)sizeof(wchar_t);
-        return p && n > 0 ? std::wstring((const wchar_t*)p, (size_t)n) : std::wstring();
+        const char* p = (const char*)sqlite3_column_text(st_, c);
+        int n = sqlite3_column_bytes(st_, c);
+        return p && n > 0 ? util::widen(std::string(p, (size_t)n)) : std::wstring();
     }
     int64_t i64(int c) const { return sqlite3_column_int64(st_, c); }
     int integer(int c) const { return sqlite3_column_int(st_, c); }
     bool isNull(int c) const { return sqlite3_column_type(st_, c) == SQLITE_NULL; }
 private:
-    sqlite3* db_;
     sqlite3_stmt* st_ = nullptr;
 };
 
@@ -206,7 +207,7 @@ const char* kSchemaSql =
     "CREATE VIRTUAL TABLE IF NOT EXISTS note_fts USING fts5(note_id UNINDEXED, title, body, tokenize='unicode61 remove_diacritics 2');"
     "CREATE TRIGGER IF NOT EXISTS notes_fts_ai AFTER INSERT ON notes BEGIN INSERT INTO note_fts(note_id,title,body) VALUES(new.id,new.title,new.body); END;"
     "CREATE TRIGGER IF NOT EXISTS notes_fts_ad AFTER DELETE ON notes BEGIN DELETE FROM note_fts WHERE note_id=old.id; END;"
-    "CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE OF title, body ON notes BEGIN DELETE FROM note_fts WHERE note_id=old.id; INSERT INTO note_fts(note_id,title,body) VALUES(new.id,new.title,new.body); END;"
+    "CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE OF title, body ON notes WHEN new.title IS NOT old.title OR new.body IS NOT old.body BEGIN DELETE FROM note_fts WHERE note_id=old.id; INSERT INTO note_fts(note_id,title,body) VALUES(new.id,new.title,new.body); END;"
     "CREATE TABLE IF NOT EXISTS tags ("
     " id TEXT PRIMARY KEY, title TEXT NOT NULL,"
     " created_time INTEGER NOT NULL DEFAULT 0, updated_time INTEGER NOT NULL DEFAULT 0,"
@@ -271,6 +272,12 @@ bool Store::migrate() {
         if (!exec(L"INSERT INTO note_fts(note_id,title,body) SELECT id,title,body FROM notes;")) return false;
         if (!exec(L"PRAGMA user_version=2;")) return false;
     }
+    if (version < 3) {
+        // Recreate the update trigger so metadata-only updates skip FTS work.
+        if (!exec(L"DROP TRIGGER IF EXISTS notes_fts_au;")) return false;
+        if (!exec(L"CREATE TRIGGER notes_fts_au AFTER UPDATE OF title, body ON notes WHEN new.title IS NOT old.title OR new.body IS NOT old.body BEGIN DELETE FROM note_fts WHERE note_id=old.id; INSERT INTO note_fts(note_id,title,body) VALUES(new.id,new.title,new.body); END;")) return false;
+        if (!exec(L"PRAGMA user_version=3;")) return false;
+    }
     return true;
 }
 
@@ -283,7 +290,7 @@ bool Store::open(const std::wstring& dataDir, std::wstring* err) {
         return false;
     }
     std::wstring dbPath = util::joinPath(dataDir_, L"database.sqlite");
-    int rc = sqlite3_open16(dbPath.c_str(), &db_);
+    int rc = sqlite3_open(util::narrow(dbPath).c_str(), &db_);
     if (rc != SQLITE_OK) {
         setError(L"Cannot open database");
         if (err) *err = lastError_;
@@ -380,6 +387,7 @@ bool Store::renameFolder(const std::wstring& id, const std::wstring& title) {
 bool Store::moveFolder(const std::wstring& id, const std::wstring& newParentId) {
     if (!db_) return false;
     if (id == newParentId) return false;
+    if (folder(id).id.empty()) return false;
     // Do not allow a folder to become its own descendant.
     std::wstring p = newParentId;
     while (!p.empty()) {
@@ -416,35 +424,56 @@ bool Store::deleteFolder(const std::wstring& id, int* trashedNotes) {
     if (!db_) return false;
     Folder f = folder(id);
     if (f.id.empty()) return false;
-    // Delete children first (deepest first computed by recursion).
-    std::vector<Folder> all = folders();
-    for (const Folder& c : all) if (c.parentId == id) deleteFolder(c.id, trashedNotes);
-    // Move active notes to Trash, and detach trashed or empty-parent notes.
-    std::vector<Note> ns;
-    {
-        Stmt s(db_, "SELECT id FROM notes WHERE parent_id=?");
-        if (s.ok()) { s.bindText(1, id); while (s.row()) { Note n; n.id = s.text(0); ns.push_back(n); } }
-    }
     int64_t now = util::nowMs();
-    for (const Note& n : ns) {
-        Note full = note(n.id);
-        if (full.id.empty()) continue;
-        if (full.deletedTime == 0) {
-            full.deletedTime = now;
-            full.updated = std::max(now, full.updated + 1);
-            full.userUpdated = full.updated;
-            full.parentId.clear();
-            if (updateNote(full, true) && trashedNotes) ++(*trashedNotes);
-        } else {
-            Stmt u(db_, "UPDATE notes SET parent_id='' WHERE id=?");
-            if (u.ok()) { u.bindText(1, n.id); u.done(); }
+    int trashed = 0;
+    if (!exec(L"BEGIN;")) return false;
+    // Delete the whole subtree in one transaction so a failure cannot leave
+    // child folders or notes detached from a half-deleted notebook.
+    auto removeFolder = [&](auto&& self, const std::wstring& fid) -> bool {
+        std::vector<std::wstring> children;
+        {
+            Stmt s(db_, "SELECT id FROM folders WHERE parent_id=?");
+            if (!s.ok()) { setError(L"deleteFolder"); return false; }
+            s.bindText(1, fid);
+            while (s.row()) children.push_back(s.text(0));
         }
+        for (const auto& child : children) if (!self(self, child)) return false;
+        std::vector<std::wstring> noteIds;
+        {
+            Stmt s(db_, "SELECT id FROM notes WHERE parent_id=?");
+            if (!s.ok()) { setError(L"deleteFolder"); return false; }
+            s.bindText(1, fid);
+            while (s.row()) noteIds.push_back(s.text(0));
+        }
+        // Move active notes to Trash; detach notes already in Trash.
+        for (const auto& nid : noteIds) {
+            Note full = note(nid);
+            if (full.id.empty()) continue;
+            if (full.deletedTime == 0) {
+                full.deletedTime = now;
+                full.updated = std::max(now, full.updated + 1);
+                full.userUpdated = full.updated;
+                full.parentId.clear();
+                if (!updateNote(full, true)) return false;
+                ++trashed;
+            } else {
+                Stmt u(db_, "UPDATE notes SET parent_id='' WHERE id=?");
+                if (!u.ok()) { setError(L"deleteFolder"); return false; }
+                u.bindText(1, nid);
+                if (!u.done()) { setError(L"deleteFolder"); return false; }
+            }
+        }
+        Stmt d(db_, "DELETE FROM folders WHERE id=?");
+        if (!d.ok()) { setError(L"deleteFolder"); return false; }
+        d.bindText(1, fid);
+        if (!d.done()) { setError(L"deleteFolder"); return false; }
+        return recordDeletion(2, fid, now);
+    };
+    if (!removeFolder(removeFolder, id) || !exec(L"COMMIT;")) {
+        exec(L"ROLLBACK;");
+        return false;
     }
-    Stmt d(db_, "DELETE FROM folders WHERE id=?");
-    if (!d.ok()) return false;
-    d.bindText(1, id);
-    if (!d.done()) { setError(L"deleteFolder"); return false; }
-    recordDeletion(2, id, now);
+    if (trashedNotes) *trashedNotes += trashed;
     return true;
 }
 
@@ -458,9 +487,11 @@ static std::string noteWhere(const NoteQuery& q, std::vector<std::wstring>& para
         where += cond;
     };
     bool explicitTrash = false;
+    std::vector<std::wstring> tokens;
     if (q.scope == NoteQuery::Search) {
-        for (const auto& tok : searchTokens(q.arg)) {
-            if (util::startsWith(tok, L"is:trash")) explicitTrash = true;
+        tokens = searchTokens(q.arg);
+        for (const auto& tok : tokens) {
+            if (util::lower(tok) == L"is:trash") explicitTrash = true;
         }
     }
     if (q.scope == NoteQuery::Trash) add("n.deleted_time > 0");
@@ -478,7 +509,7 @@ static std::string noteWhere(const NoteQuery& q, std::vector<std::wstring>& para
             add("n.is_conflict = 1"); break;
         case NoteQuery::Trash: break;
         case NoteQuery::Search: {
-            for (const auto& tok : searchTokens(q.arg)) {
+            for (const auto& tok : tokens) {
                 std::wstring t = tok;
                 bool neg = t.size() > 1 && t[0] == L'-';
                 if (neg) t = t.substr(1);
@@ -663,7 +694,10 @@ bool Store::updateNoteFields(const std::wstring& id, const std::wstring& title, 
 }
 
 bool Store::renameNote(const std::wstring& id, const std::wstring& title) {
-    return updateNoteFields(id, title, note(id).body, true);
+    Note n = note(id);
+    if (n.id.empty()) return false;
+    n.title = title;
+    return updateNote(n, true);
 }
 
 bool Store::moveNote(const std::wstring& id, const std::wstring& parentId) {
@@ -728,27 +762,48 @@ bool Store::deleteNotePermanently(const std::wstring& id) {
     Note n = note(id);
     if (n.id.empty()) return false;
     int64_t now = util::nowMs();
-    // Remember resources that this note used.
+    // Remember resources that this note used before its links are removed.
     std::vector<std::wstring> resIds;
     {
         Stmt s(db_, "SELECT resource_id FROM note_resources WHERE note_id=?");
-        if (s.ok()) { s.bindText(1, id); while (s.row()) resIds.push_back(s.text(0)); }
+        if (!s.ok()) { setError(L"deleteNotePermanently"); return false; }
+        s.bindText(1, id);
+        while (s.row()) resIds.push_back(s.text(0));
     }
     std::vector<std::wstring> ntIds;
     {
         Stmt s(db_, "SELECT id FROM note_tags WHERE note_id=?");
-        if (s.ok()) { s.bindText(1, id); while (s.row()) ntIds.push_back(s.text(0)); }
+        if (!s.ok()) { setError(L"deleteNotePermanently"); return false; }
+        s.bindText(1, id);
+        while (s.row()) ntIds.push_back(s.text(0));
     }
-    for (const auto& nt : ntIds) { removeItemRaw(6, nt); recordDeletion(6, nt, now); }
-    {
+    if (!exec(L"BEGIN;")) return false;
+    bool ok = true;
+    for (const auto& nt : ntIds) {
+        if (!removeItemRaw(6, nt) || !recordDeletion(6, nt, now)) { ok = false; break; }
+    }
+    if (ok) {
         Stmt d(db_, "DELETE FROM note_resources WHERE note_id=?");
-        if (d.ok()) { d.bindText(1, id); d.done(); }
-        Stmt dr(db_, "DELETE FROM revisions WHERE note_id=?");
-        if (dr.ok()) { dr.bindText(1, id); dr.done(); }
-        Stmt dn(db_, "DELETE FROM notes WHERE id=?");
-        if (dn.ok()) { dn.bindText(1, id); dn.done(); }
+        if (!d.ok()) ok = false;
+        else { d.bindText(1, id); ok = d.done(); }
     }
-    recordDeletion(1, id, now);
+    if (ok) {
+        Stmt dr(db_, "DELETE FROM revisions WHERE note_id=?");
+        if (!dr.ok()) ok = false;
+        else { dr.bindText(1, id); ok = dr.done(); }
+    }
+    if (ok) {
+        Stmt dn(db_, "DELETE FROM notes WHERE id=?");
+        if (!dn.ok()) ok = false;
+        else { dn.bindText(1, id); ok = dn.done(); }
+    }
+    if (ok) ok = recordDeletion(1, id, now);
+    if (!ok || !exec(L"COMMIT;")) {
+        if (!ok) setError(L"deleteNotePermanently");
+        exec(L"ROLLBACK;");
+        return false;
+    }
+    // Resource files are removed only after the database transaction succeeds.
     for (const auto& rid : resIds) {
         Stmt c(db_, "SELECT COUNT(*) FROM note_resources WHERE resource_id=?");
         int refs = 0;
@@ -780,11 +835,9 @@ bool Store::duplicateNote(const std::wstring& id, std::wstring* outNewId) {
     copy.deletedTime = 0;
     if (!importNote(copy)) return false;
     syncNoteResources(copy.id);
-    for (const auto& tag : tagsForNote(src.id)) {
-        std::vector<std::wstring> ids = tagIdsForNote(copy.id);
-        ids.push_back(tag.id);
-        setNoteTags(copy.id, ids);
-    }
+    std::vector<std::wstring> tagIds;
+    for (const auto& tag : tagsForNote(src.id)) tagIds.push_back(tag.id);
+    if (!tagIds.empty()) setNoteTags(copy.id, tagIds);
     if (outNewId) *outNewId = copy.id;
     return true;
 }
@@ -979,7 +1032,11 @@ std::wstring Store::addResourceFromData(const std::wstring& noteId, const std::w
         if (err) *err = L"Cannot write attachment: " + r.title;
         return L"";
     }
-    if (!importResource(r)) return L"";
+    if (!importResource(r)) {
+        util::deleteFile(resourcePath(r));
+        if (err) *err = L"Cannot save the attachment record.";
+        return L"";
+    }
     if (!noteId.empty()) {
         Stmt ins(db_, "INSERT OR IGNORE INTO note_resources(id,note_id,resource_id,is_associated) VALUES(?,?,?,1)");
         if (ins.ok()) { ins.bindText(1, newId()); ins.bindText(2, noteId); ins.bindText(3, r.id); ins.done(); }
@@ -1002,13 +1059,19 @@ bool Store::deleteResource(const std::wstring& id) {
     if (!db_ || id.empty()) return false;
     Resource r = resource(id);
     if (r.id.empty()) return false;
-    util::deleteFile(resourcePath(r));
+    std::wstring path = resourcePath(r);
+    bool ok = true;
     {
+        Stmt o(db_, "DELETE FROM resource_ocr WHERE resource_id=?");
+        if (o.ok()) { o.bindText(1, id); o.done(); }
         Stmt s(db_, "DELETE FROM note_resources WHERE resource_id=?");
         if (s.ok()) { s.bindText(1, id); s.done(); }
         Stmt d(db_, "DELETE FROM resources WHERE id=?");
-        if (d.ok()) { d.bindText(1, id); d.done(); }
+        if (d.ok()) { d.bindText(1, id); ok = d.done(); }
+        else ok = false;
     }
+    if (!ok) { setError(L"deleteResource"); return false; }
+    util::deleteFile(path);
     recordDeletion(4, id, util::nowMs());
     return true;
 }
@@ -1043,7 +1106,7 @@ void Store::setResourceOcr(const std::wstring& resourceId, const std::wstring& t
     if (!s.ok()) { setError(L"setResourceOcr"); return; }
     s.bindText(1, resourceId);
     s.bindText(2, text);
-    s.done();
+    if (!s.done()) setError(L"setResourceOcr");
 }
 
 std::wstring Store::resourceOcr(const std::wstring& resourceId) const {
@@ -1064,8 +1127,7 @@ bool Store::setCustomOrder(const std::vector<std::wstring>& noteIds) {
         else {
             for (size_t i = 0; i < noteIds.size() && ok; ++i) {
                 if (noteIds[i].empty()) continue;
-                sqlite3_reset(s.get());
-                sqlite3_clear_bindings(s.get());
+                s.reset();
                 s.bindText(1, noteIds[i]);
                 s.bindInt(2, (int64_t)i);
                 if (!s.done()) { setError(L"setCustomOrder"); ok = false; }
@@ -1112,7 +1174,7 @@ bool Store::backupNow(const std::wstring& prefix, int keep, std::wstring* err) {
         dest = util::joinPath(dir, base + util::format(L"-%d", n) + L".sqlite");
     }
     sqlite3* out = nullptr;
-    if (sqlite3_open16(dest.c_str(), &out) != SQLITE_OK) {
+    if (sqlite3_open(util::narrow(dest).c_str(), &out) != SQLITE_OK) {
         if (out) sqlite3_close(out);
         if (err) *err = L"Cannot create the backup file.";
         return false;
@@ -1207,14 +1269,11 @@ bool Store::restoreRevision(const std::wstring& revisionId) {
     int64_t now = util::nowMs();
     n.updated = std::max(now, n.updated + 1);
     n.userUpdated = n.updated;
-    int64_t oldCreated = n.created;
-    bool snap = false;
     // Bypass updateNote to avoid another automatic snapshot.
     Stmt s(db_, "UPDATE notes SET title=?, body=?, updated_time=?, user_updated_time=?, created_time=? WHERE id=?");
     if (!s.ok()) return false;
-    s.bindText(1, n.title); s.bindText(2, n.body); s.bindInt(3, n.updated); s.bindInt(4, n.updated); s.bindInt(5, oldCreated); s.bindText(6, n.id);
+    s.bindText(1, n.title); s.bindText(2, n.body); s.bindInt(3, n.updated); s.bindInt(4, n.updated); s.bindInt(5, n.created); s.bindText(6, n.id);
     bool ok = s.done();
-    (void)snap;
     if (ok) syncNoteResources(n.id);
     return ok;
 }
@@ -1237,18 +1296,25 @@ int Store::pruneRevisions(const std::wstring& noteId) {
 Stats Store::stats() const {
     Stats st;
     if (!db_) return st;
-    auto scalar = [&](const char* sql) -> int {
-        Stmt s(db_, sql);
-        return (s.ok() && s.row()) ? s.integer(0) : 0;
-    };
-    st.notes = scalar("SELECT COUNT(*) FROM notes WHERE deleted_time=0");
-    st.folders = scalar("SELECT COUNT(*) FROM folders");
-    st.tags = scalar("SELECT COUNT(*) FROM tags");
-    st.resources = scalar("SELECT COUNT(*) FROM resources");
-    st.trash = scalar("SELECT COUNT(*) FROM notes WHERE deleted_time>0");
-    st.favorites = scalar("SELECT COUNT(*) FROM notes WHERE favorite=1 AND deleted_time=0");
-    st.conflicts = scalar("SELECT COUNT(*) FROM notes WHERE is_conflict=1 AND deleted_time=0");
-    st.todos = scalar("SELECT COUNT(*) FROM notes WHERE is_todo=1 AND deleted_time=0");
+    // One statement avoids preparing and stepping eight separate count queries.
+    Stmt s(db_, "SELECT "
+                 "(SELECT COUNT(*) FROM notes WHERE deleted_time=0),"
+                 "(SELECT COUNT(*) FROM folders),"
+                 "(SELECT COUNT(*) FROM tags),"
+                 "(SELECT COUNT(*) FROM resources),"
+                 "(SELECT COUNT(*) FROM notes WHERE deleted_time>0),"
+                 "(SELECT COUNT(*) FROM notes WHERE favorite=1 AND deleted_time=0),"
+                 "(SELECT COUNT(*) FROM notes WHERE is_conflict=1 AND deleted_time=0),"
+                 "(SELECT COUNT(*) FROM notes WHERE is_todo=1 AND deleted_time=0)");
+    if (!s.ok() || !s.row()) return st;
+    st.notes = s.integer(0);
+    st.folders = s.integer(1);
+    st.tags = s.integer(2);
+    st.resources = s.integer(3);
+    st.trash = s.integer(4);
+    st.favorites = s.integer(5);
+    st.conflicts = s.integer(6);
+    st.todos = s.integer(7);
     return st;
 }
 
@@ -1343,9 +1409,11 @@ bool Store::removeItemRaw(int type, const std::wstring& id) {
             break;
         }
         case 4: {
-            util::deleteFile(resourcePath(id));
+            std::wstring path = resourcePath(id);
+            Stmt o(db_, "DELETE FROM resource_ocr WHERE resource_id=?"); if (o.ok()) { o.bindText(1, id); o.done(); }
             Stmt a(db_, "DELETE FROM note_resources WHERE resource_id=?"); if (a.ok()) { a.bindText(1, id); a.done(); }
             Stmt d(db_, "DELETE FROM resources WHERE id=?"); if (d.ok()) { d.bindText(1, id); ok = d.done(); }
+            if (ok) util::deleteFile(path);
             break;
         }
         case 5: {
@@ -1400,11 +1468,13 @@ void Store::clearSyncTimes() {
     exec(L"DELETE FROM sync_items;");
 }
 
-void Store::recordDeletion(int type, const std::wstring& id, int64_t t) {
-    if (!db_ || id.empty()) return;
+bool Store::recordDeletion(int type, const std::wstring& id, int64_t t) {
+    if (!db_ || id.empty()) return false;
     Stmt s(db_, "INSERT OR REPLACE INTO sync_deleted(item_type,item_id,deleted_time) VALUES(?,?,?)");
-    if (!s.ok()) return;
-    s.bindInt(1, type); s.bindText(2, id); s.bindInt(3, t); s.done();
+    if (!s.ok()) { setError(L"recordDeletion"); return false; }
+    s.bindInt(1, type); s.bindText(2, id); s.bindInt(3, t);
+    if (!s.done()) { setError(L"recordDeletion"); return false; }
+    return true;
 }
 
 void Store::clearDeletion(int type, const std::wstring& id) {
@@ -1438,7 +1508,6 @@ bool Store::seedIfEmpty() {
 
     // Projects notes first, so the Welcome note is at the top of "All notes".
     {
-        std::wstring id = createNote(projects, L"Release checklist", L"");
         std::wstring body =
             L"# Release checklist\n\n"
             L"Use this note to plan the next release. Tick items off in the editor or mark the note as a to-do.\n\n"
@@ -1453,12 +1522,11 @@ bool Store::seedIfEmpty() {
             L"| Printing | Open | Sam |\n"
             L"| WebDAV sync | Ready | Alex |\n\n"
             L"See the [Joplin website](https://joplinapp.org) for the open note format.\n";
-        updateNoteFields(id, L"Release checklist", body);
+        std::wstring id = createNote(projects, L"Release checklist", body);
         setNoteTags(id, { tagWork });
         setTodo(id, true);
     }
     {
-        std::wstring id = createNote(projects, L"Sprint notes", L"");
         std::wstring body =
             L"## Sprint 14\n\n"
             L"**Goal:** make JopXP feel at home on older Windows.\n\n"
@@ -1471,11 +1539,10 @@ bool Store::seedIfEmpty() {
             L"2. Add keyboard shortcuts\n"
             L"3. Test on Windows XP\n\n"
             L"> Small, native and fast beats big and slow.\n";
-        updateNoteFields(id, L"Sprint notes", body);
+        std::wstring id = createNote(projects, L"Sprint notes", body);
         setNoteTags(id, { tagWork, tagIdeas });
     }
     {
-        std::wstring id = createNote(projects, L"Ideas", L"");
         std::wstring body =
             L"# Ideas\n\n"
             L"Things to try when there is time:\n\n"
@@ -1484,12 +1551,11 @@ bool Store::seedIfEmpty() {
             L"- A quick switcher\n\n"
             L"---\n\n"
             L"*Capture every idea, then sort it out later.*\n";
-        updateNoteFields(id, L"Ideas", body);
+        std::wstring id = createNote(projects, L"Ideas", body);
         setFavorite(id, true);
         setNoteTags(id, { tagIdeas, tagPersonal });
     }
     {
-        std::wstring id = createNote(projects, L"Recipe: cinnamon rolls", L"");
         std::wstring body =
             L"# Cinnamon rolls\n\n"
             L"Makes 12 rolls. Prep time 25 minutes, plus 90 minutes to rise.\n\n"
@@ -1506,13 +1572,12 @@ bool Store::seedIfEmpty() {
             L"3. Roll out, spread with butter and cinnamon sugar, then slice.\n"
             L"4. Bake at 190 C for 22 minutes.\n\n"
             L"*Best served warm.*\n";
-        updateNoteFields(id, L"Recipe: cinnamon rolls", body);
+        std::wstring id = createNote(projects, L"Recipe: cinnamon rolls", body);
         setNoteTags(id, { tagPersonal });
     }
 
     // Welcome notebook: guide and reference.
     {
-        std::wstring id = createNote(welcome, L"Markdown quick reference", L"");
         std::wstring body =
             L"# Markdown quick reference\n\n"
             L"JopXP uses GitHub-flavoured Markdown. The preview on the right updates as you type.\n\n"
@@ -1543,11 +1608,10 @@ bool Store::seedIfEmpty() {
             L"| Sync | Ctrl+Shift+S |\n\n"
             L"---\n\n"
             L"Use the toolbar above the editor to add these styles without typing the Markdown yourself.\n";
-        updateNoteFields(id, L"Markdown quick reference", body);
+        std::wstring id = createNote(welcome, L"Markdown quick reference", body);
         setNoteTags(id, { tagStart });
     }
     {
-        std::wstring id = createNote(welcome, L"Welcome to JopXP", L"");
         std::wstring body =
             L"# Welcome to JopXP\n\n"
             L"JopXP is a fast, native note-taking client for **Windows XP, Vista and 7**. It uses the same open note format as Joplin, so your notes stay portable.\n\n"
@@ -1566,7 +1630,7 @@ bool Store::seedIfEmpty() {
             L"3. Switch between **Editor**, **Split** and **Styled** above the editor.\n"
             L"4. Open the menu bar at the top for import, export and settings.\n\n"
             L"All notes, notebooks and tags in this demo can be edited or deleted. Use **Trash** in the sidebar to restore a deleted note.\n";
-        updateNoteFields(id, L"Welcome to JopXP", body);
+        std::wstring id = createNote(welcome, L"Welcome to JopXP", body);
         setNoteTags(id, { tagStart });
         setFavorite(id, true);
     }

@@ -97,6 +97,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 CheckMenuItem(menu, CMD_LAYOUT_SPLIT, MF_BYCOMMAND | (app->layoutMode == 1 ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_LAYOUT_STYLED, MF_BYCOMMAND | (app->layoutMode == 2 ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_DISTRACTION_FREE, MF_BYCOMMAND | (app->distractionFree ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_SET_LIGHT_MODE, MF_BYCOMMAND | (!app->darkMode ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_DARK_MODE, MF_BYCOMMAND | (app->darkMode ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_LINE_NUMBERS, MF_BYCOMMAND | (app->showLineNumbers ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_STATUS_POSITION, MF_BYCOMMAND | (app->showStatusPosition ? MF_CHECKED : MF_UNCHECKED));
@@ -133,7 +134,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (code == 0 || code == 1 || code == BN_CLICKED) {
-                if ((id >= CMD_NEW_NOTE && id <= CMD_TOGGLE_STATUS_COUNTS) || (id >= 9000 && id < 9200)) { app->executeCommand(id); return 0; }
+                if ((id >= CMD_NEW_NOTE && id <= CMD_TOGGLE_GIRL_MODE) || (id >= 9000 && id < 9200)) { app->executeCommand(id); return 0; }
             }
             return 0;
         }
@@ -170,16 +171,16 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     app->layoutChildren();
                 }
             }
-            if (!app->mouseTracking) {
+            if (!app->mainMouseTracking) {
                 TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, h, 0 };
                 TrackMouseEvent(&tme);
-                app->mouseTracking = true;
+                app->mainMouseTracking = true;
             }
             InvalidateRect(h, nullptr, FALSE);
             return 0;
         }
         case WM_MOUSELEAVE:
-            if (app && !app->draggingSplit && !app->draggingSidebar && !app->draggingList) { app->mouse.x = app->mouse.y = -1; app->mouseTracking = false; InvalidateRect(h, nullptr, FALSE); }
+            if (app && !app->draggingSplit && !app->draggingSidebar && !app->draggingList) { app->mouse.x = app->mouse.y = -1; app->mainMouseTracking = false; InvalidateRect(h, nullptr, FALSE); }
             return 0;
         case WM_SETCURSOR: {
             if (app && LOWORD(lp) == HTCLIENT) {
@@ -354,13 +355,13 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             HDC dc = (HDC)wp;
             HWND ctl = (HWND)lp;
             if (ctl == app->searchEdit) {
-                SetBkColor(dc, app->darkMode ? RGB(38, 41, 48) : RGB(243, 244, 246));
-                SetTextColor(dc, app->darkMode ? RGB(230, 234, 240) : RGB(31, 35, 40));
+                SetBkColor(dc, app->themeInput);
+                SetTextColor(dc, app->themeText);
                 return (LRESULT)app->brushSearch;
             }
             if (ctl == app->titleEdit) {
-                SetBkColor(dc, app->darkMode ? RGB(27, 29, 34) : RGB(255, 255, 255));
-                SetTextColor(dc, app->darkMode ? RGB(230, 234, 240) : RGB(31, 35, 40));
+                SetBkColor(dc, app->themeBg);
+                SetTextColor(dc, app->themeText);
                 return (LRESULT)app->brushWhite;
             }
             break;
@@ -407,13 +408,6 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, msg, wp, lp);
 }
 
-std::wstring fullPath(const std::wstring& p) {
-    wchar_t buf[4096];
-    DWORD n = GetFullPathNameW(p.c_str(), 4096, buf, nullptr);
-    if (n == 0 || n >= 4096) return p;
-    return std::wstring(buf, n);
-}
-
 std::wstring chooseDataDir() {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -436,13 +430,13 @@ std::wstring chooseDataDir() {
         if (util::fileExists(util::joinPath(exe, L"portable.txt"))) dir = util::joinPath(exe, L"JopXP-data");
         else dir = util::joinPath(util::appDataDir(), L"JopXP");
     }
-    dir = fullPath(dir);
+    dir = util::absolutePath(dir);
     return dir;
 }
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int) {
     // Enable visual styles for common controls (manifest also requests them).
     INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES | ICC_LISTVIEW_CLASSES };
     InitCommonControlsEx(&icc);
@@ -457,7 +451,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
 
     Gdiplus::GdiplusStartupInput gsi;
     ULONG_PTR gdiToken = 0;
-    Gdiplus::GdiplusStartup(&gdiToken, &gsi, nullptr);
+    if (Gdiplus::GdiplusStartup(&gdiToken, &gsi, nullptr) != Gdiplus::Ok) {
+        MessageBoxW(nullptr, L"Could not start the graphics library.", L"JopXP", MB_OK | MB_ICONERROR);
+        OleUninitialize();
+        return 1;
+    }
 
     WNDCLASSEXW wc = { sizeof(wc) };
     wc.hInstance = hInst;
@@ -470,6 +468,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     if (!RegisterClassExW(&wc)) {
         MessageBoxW(nullptr, L"Could not register the JopXP window class.", L"JopXP", MB_OK | MB_ICONERROR);
         Gdiplus::GdiplusShutdown(gdiToken);
+        OleUninitialize();
         return 1;
     }
 
@@ -493,9 +492,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
         MessageBoxW(nullptr, msg.c_str(), L"JopXP", MB_OK | MB_ICONERROR);
         app.shutdown();
         Gdiplus::GdiplusShutdown(gdiToken);
+        OleUninitialize();
         return 1;
     }
-    ShowWindow(app.hwnd, nCmdShow == SW_SHOWMINIMIZED ? SW_SHOW : SW_SHOW);
+    ShowWindow(app.hwnd, SW_SHOW);
     UpdateWindow(app.hwnd);
     if (app.noteList) SetFocus(app.noteList);
     app.checkReminders();
@@ -538,6 +538,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
         { FVIRTKEY | FCONTROL, VK_SUBTRACT, CMD_ZOOM_OUT },
         { FVIRTKEY | FCONTROL, '0', CMD_ZOOM_RESET },
         { FVIRTKEY | FCONTROL | FSHIFT, 'M', CMD_TOGGLE_DARK_MODE },
+        { FVIRTKEY | FCONTROL | FALT, 'G', CMD_TOGGLE_GIRL_MODE },
         { FVIRTKEY | FCONTROL | FSHIFT, 'B', CMD_TOGGLE_SIDEBAR },
         { FVIRTKEY | FCONTROL | FSHIFT, 'L', CMD_TOGGLE_LIST },
         { FVIRTKEY | FALT, VK_UP, CMD_NOTE_PREV },
@@ -551,8 +552,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     };
     HACCEL accel = CreateAcceleratorTableW(accels, (int)(sizeof(accels) / sizeof(accels[0])));
 
-    MSG msg;
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    MSG msg = {};
+    BOOL getResult = 0;
+    while ((getResult = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
         if (app.distractionFree && msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
             app.setDistractionFree(false);
             continue;
@@ -565,5 +567,5 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     app.shutdown();
     Gdiplus::GdiplusShutdown(gdiToken);
     OleUninitialize();
-    return (int)msg.wParam;
+    return getResult < 0 ? 1 : (int)msg.wParam;
 }
