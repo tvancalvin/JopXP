@@ -15,12 +15,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "JopXP project"
             VALUE "FileDescription", "JopXP - Joplin-compatible notes"
-            VALUE "FileVersion", "0.3.5.0"
+            VALUE "FileVersion", "0.3.6.0"
             VALUE "InternalName", "JopXP"
             VALUE "LegalCopyright", "JopXP contributors. Open source components under their own licences."
             VALUE "OriginalFilename", "JopXP.exe"
             VALUE "ProductName", "JopXP"
-            VALUE "ProductVersion", "0.3.5-beta"
+            VALUE "ProductVersion", "0.3.6-beta"
         END
     END
     BLOCK "VarFileInfo"

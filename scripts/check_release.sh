@@ -8,7 +8,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 
-SETUP="dist/JopXP-0.3.5-beta-Setup.exe"
+SETUP="dist/JopXP-0.3.6-beta-Setup.exe"
 RELEASE_EXE="dist/JopXP.exe"
 RELEASE_CHM="dist/JopXP.chm"
 RELEASE_README="README.md"
