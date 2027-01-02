@@ -4,8 +4,8 @@
 1 24 "resources/app.manifest"
 
 1 VERSIONINFO
-FILEVERSION 0,3,2,0
-PRODUCTVERSION 0,3,2,0
+FILEVERSION 0,3,3,0
+PRODUCTVERSION 0,3,3,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -15,12 +15,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "JopXP project"
             VALUE "FileDescription", "JopXP - Joplin-compatible notes"
-            VALUE "FileVersion", "0.3.2.0"
+            VALUE "FileVersion", "0.3.3.0"
             VALUE "InternalName", "JopXP"
             VALUE "LegalCopyright", "JopXP contributors. Open source components under their own licences."
             VALUE "OriginalFilename", "JopXP.exe"
             VALUE "ProductName", "JopXP"
-            VALUE "ProductVersion", "0.3.2-beta"
+            VALUE "ProductVersion", "0.3.3-beta"
         END
     END
     BLOCK "VarFileInfo"
