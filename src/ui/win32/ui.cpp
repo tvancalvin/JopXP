@@ -1757,16 +1757,6 @@ void JopApp::toggleDarkMode() {
     showToast(darkMode ? L"Dark mode is on." : L"Light mode is on.", 1800);
 }
 
-void JopApp::setLightMode() {
-    if (!darkMode && !girlMode) return;
-    darkMode = false;
-    girlMode = false;
-    store.setIntSetting(L"ui.darkMode", 0);
-    store.setIntSetting(L"ui.girlMode", 0);
-    refreshThemeViews();
-    showToast(L"Light mode is on.", 1800);
-}
-
 void JopApp::toggleGirlMode() {
     girlMode = !girlMode;
     if (girlMode) darkMode = false;
@@ -3688,7 +3678,6 @@ HMENU JopApp::buildMainMenu() const {
     AppendMenuW(viewM, MF_STRING | (showStatusPosition ? MF_CHECKED : 0), CMD_TOGGLE_STATUS_POSITION, L"Status bar: line and column");
     AppendMenuW(viewM, MF_STRING | (showStatusCounts ? MF_CHECKED : 0), CMD_TOGGLE_STATUS_COUNTS, L"Status bar: word and character counts");
     AppendMenuW(viewM, MF_STRING | (distractionFree ? MF_CHECKED : 0), CMD_DISTRACTION_FREE, L"Distraction-free mode\tF11");
-    AppendMenuW(viewM, MF_STRING | (!darkMode ? MF_CHECKED : 0), CMD_SET_LIGHT_MODE, L"Light mode");
     AppendMenuW(viewM, MF_STRING | (darkMode ? MF_CHECKED : 0), CMD_TOGGLE_DARK_MODE, L"Dark mode\tCtrl+Shift+M");
     HMENU dfColorMenu = CreatePopupMenu();
     for (int i = 0; i < kDfColorCount; ++i) {
@@ -4075,7 +4064,6 @@ void JopApp::executeCommand(int cmd) {
         case CMD_LAYOUT_STYLED: setLayoutMode(2); break;
         case CMD_DISTRACTION_FREE: toggleDistractionFree(); break;
         case CMD_TOGGLE_DARK_MODE: toggleDarkMode(); break;
-        case CMD_SET_LIGHT_MODE: setLightMode(); break;
         case CMD_TOGGLE_GIRL_MODE: toggleGirlMode(); break;
         case CMD_ZOOM_IN: zoomView(1); break;
         case CMD_ZOOM_OUT: zoomView(-1); break;

@@ -99,7 +99,6 @@ enum CommandId {
     CMD_TOGGLE_LINE_NUMBERS,
     CMD_TOGGLE_STATUS_POSITION,
     CMD_TOGGLE_STATUS_COUNTS,
-    CMD_SET_LIGHT_MODE,
     CMD_TOGGLE_GIRL_MODE
 };
 
@@ -305,7 +304,6 @@ struct JopApp {
     void applyEditorColors();
     void applyMarkdownStyles(bool full = true);
     void toggleDarkMode();
-    void setLightMode();
     void toggleGirlMode();
     void refreshThemeViews();
     void toggleLineNumbers();
