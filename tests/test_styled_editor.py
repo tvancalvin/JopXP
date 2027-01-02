@@ -278,11 +278,15 @@ def assert_muted_code_style(rtf, needle):
 
 
 class WineApp:
-    def __init__(self):
-        self.tmpdir = tempfile.TemporaryDirectory(prefix="jopxp-styled-")
-        self.dir = Path(self.tmpdir.name)
+    def __init__(self, base_dir=None):
+        if base_dir is None:
+            self.tmpdir = tempfile.TemporaryDirectory(prefix="jopxp-styled-")
+            self.dir = Path(self.tmpdir.name)
+        else:
+            self.tmpdir = None
+            self.dir = Path(base_dir)
         self.data = self.dir / "data"
-        self.data.mkdir()
+        self.data.mkdir(exist_ok=True)
         self.proc = subprocess.Popen(
             ["wine", str(APP), "--data-dir", winpath(self.data)],
             cwd=str(ROOT), env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -368,7 +372,8 @@ class WineApp:
                 self.proc.wait(timeout=3)
 
     def cleanup(self):
-        self.tmpdir.cleanup()
+        if self.tmpdir is not None:
+            self.tmpdir.cleanup()
 
 
 def test_undo_redo(app):

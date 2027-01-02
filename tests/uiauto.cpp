@@ -114,6 +114,14 @@ static HWND findEditor(HWND main) {
     return main ? GetDlgItem(main, 201) : nullptr;
 }
 
+static HWND findChildByClass(HWND main, const wchar_t* cls) {
+    if (!main) return nullptr;
+    ChildCtx ctx; ctx.h = main;
+    EnumChildWindows(main, enumChild, (LPARAM)&ctx);
+    for (HWND c : ctx.wins) if (className(c) == cls) return c;
+    return nullptr;
+}
+
 static std::wstring fromUtf8(const std::string& s) {
     if (s.empty()) return L"";
     int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -179,18 +187,26 @@ static void sendUnicodeText(const std::wstring& text) {
 }
 
 static bool clipboardUnicodeText(HWND owner, std::wstring& out) {
-    if (!OpenClipboard(owner)) return false;
-    HANDLE h = GetClipboardData(CF_UNICODETEXT);
-    if (!h) { CloseClipboard(); return false; }
-    SIZE_T bytes = GlobalSize(h);
-    const wchar_t* p = (const wchar_t*)GlobalLock(h);
-    if (!p) { CloseClipboard(); return false; }
-    size_t chars = bytes / sizeof(wchar_t);
-    while (chars > 0 && p[chars - 1] == 0) --chars;
-    out.assign(p, chars);
-    GlobalUnlock(h);
-    CloseClipboard();
-    return true;
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        if (OpenClipboard(owner)) {
+            HANDLE h = GetClipboardData(CF_UNICODETEXT);
+            if (h) {
+                SIZE_T bytes = GlobalSize(h);
+                const wchar_t* p = (const wchar_t*)GlobalLock(h);
+                if (p) {
+                    size_t chars = bytes / sizeof(wchar_t);
+                    while (chars > 0 && p[chars - 1] == 0) --chars;
+                    out.assign(p, chars);
+                    GlobalUnlock(h);
+                    CloseClipboard();
+                    return true;
+                }
+            }
+            CloseClipboard();
+        }
+        Sleep(25);
+    }
+    return false;
 }
 
 static bool setClipboardText(HWND owner, const std::wstring& text) {
@@ -363,6 +379,20 @@ int wmain(int argc, wchar_t** argv) {
         HWND ed = findEditor(main);
         if (!ed) { printf("editor not found\n"); return 1; }
         printf("%p\n", (void*)ed);
+        return 0;
+    }
+    if (cmd == L"gutter") {
+        HWND g = findChildByClass(main, L"JopXPLineNumbers");
+        if (!g) { printf("gutter missing\n"); return 1; }
+        HWND ed = findEditor(main);
+        RECT gr = {}, er = {};
+        GetWindowRect(g, &gr); MapWindowPoints(nullptr, main, (LPPOINT)&gr, 2);
+        if (ed) { GetWindowRect(ed, &er); MapWindowPoints(nullptr, main, (LPPOINT)&er, 2); }
+        long lines = ed ? (long)SendMessageW(ed, EM_GETLINECOUNT, 0, 0) : 0;
+        long first = ed ? (long)SendMessageW(ed, EM_GETFIRSTVISIBLELINE, 0, 0) : 0;
+        printf("gutter=%p visible=%d x=%ld y=%ld w=%ld h=%ld editor_x=%ld editor_y=%ld editor_w=%ld editor_h=%ld lines=%ld first=%ld\n",
+               (void*)g, IsWindowVisible(g) ? 1 : 0, gr.left, gr.top, gr.right - gr.left, gr.bottom - gr.top,
+               er.left, er.top, er.right - er.left, er.bottom - er.top, lines, first);
         return 0;
     }
     if (cmd == L"focuseditor") {

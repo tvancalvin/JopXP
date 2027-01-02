@@ -98,6 +98,9 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 CheckMenuItem(menu, CMD_LAYOUT_STYLED, MF_BYCOMMAND | (app->layoutMode == 2 ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_DISTRACTION_FREE, MF_BYCOMMAND | (app->distractionFree ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_DARK_MODE, MF_BYCOMMAND | (app->darkMode ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_TOGGLE_LINE_NUMBERS, MF_BYCOMMAND | (app->showLineNumbers ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_TOGGLE_STATUS_POSITION, MF_BYCOMMAND | (app->showStatusPosition ? MF_CHECKED : MF_UNCHECKED));
+                CheckMenuItem(menu, CMD_TOGGLE_STATUS_COUNTS, MF_BYCOMMAND | (app->showStatusCounts ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_SIDEBAR, MF_BYCOMMAND | (!app->sidebarCollapsed ? MF_CHECKED : MF_UNCHECKED));
                 CheckMenuItem(menu, CMD_TOGGLE_LIST, MF_BYCOMMAND | (!app->listCollapsed ? MF_CHECKED : MF_UNCHECKED));
                 for (int i = 0; i <= CMD_DF_COLOR_DARK - CMD_DF_COLOR_DEFAULT; ++i) {
@@ -130,7 +133,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (code == 0 || code == 1 || code == BN_CLICKED) {
-                if ((id >= CMD_NEW_NOTE && id <= CMD_DF_TOOLBAR) || (id >= 9000 && id < 9200)) { app->executeCommand(id); return 0; }
+                if ((id >= CMD_NEW_NOTE && id <= CMD_TOGGLE_STATUS_COUNTS) || (id >= 9000 && id < 9200)) { app->executeCommand(id); return 0; }
             }
             return 0;
         }

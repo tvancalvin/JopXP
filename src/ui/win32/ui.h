@@ -95,7 +95,10 @@ enum CommandId {
     CMD_DF_COLOR_LAVENDER,
     CMD_DF_COLOR_ROSE,
     CMD_DF_COLOR_DARK,
-    CMD_DF_TOOLBAR
+    CMD_DF_TOOLBAR,
+    CMD_TOGGLE_LINE_NUMBERS,
+    CMD_TOGGLE_STATUS_POSITION,
+    CMD_TOGGLE_STATUS_COUNTS
 };
 
 struct SideItem {
@@ -134,6 +137,7 @@ struct Layout {
     RECT toolbar = {};
     RECT editArea = {};
     RECT editor = {};
+    RECT lineGutter = {};
     RECT preview = {};
     RECT splitter = {};
     RECT status = {};
@@ -159,6 +163,7 @@ struct JopApp {
     HWND titleEdit = nullptr;
     HWND searchEdit = nullptr;
     HWND editor = nullptr;
+    HWND lineNumbers = nullptr;
     HWND preview = nullptr;
 
     Store store;
@@ -180,6 +185,7 @@ struct JopApp {
     bool dfToolbarVisible = false;
     bool dfToolbarActive() const;
     bool darkMode = false;
+    bool showLineNumbers = true;
     int distractionFreeColor = 1;
 
     std::vector<Folder> folders;
@@ -201,12 +207,19 @@ struct JopApp {
     bool applyingStyles = false;
     bool styledTextValid = false;
     std::wstring styledText;
+    bool lineStartsValid = false;
+    std::vector<long> lineStarts;
+    int lineGutterWidth = 0;
+    int editorWordCount = 0;
+    int editorCharCount = 0;
 
     int editorFontSize = 11;
     int previewFontSize = 10;
     bool confirmDelete = true;
     bool restoreSelection = true;
     bool showCounts = true;
+    bool showStatusPosition = true;
+    bool showStatusCounts = true;
     bool sidebarCollapsed = false;
     bool listCollapsed = false;
 
@@ -274,6 +287,13 @@ struct JopApp {
     void applyEditorColors();
     void applyMarkdownStyles(bool full = true);
     void toggleDarkMode();
+    void toggleLineNumbers();
+    void toggleStatusPosition();
+    void toggleStatusCounts();
+    void invalidateStatus();
+    void paintLineNumbers(HDC dc);
+    void ensureLineStarts();
+    int lineNumberGutterWidth() const;
     COLORREF distractionFreeBackground() const;
     void setDistractionFreeColor(int index);
     void saveWindowPlacement();

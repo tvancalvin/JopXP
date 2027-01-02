@@ -114,6 +114,12 @@ python3 tests/test_backup_search.py
 # Styled editor: undo/redo, restyling, formatting undo, large notes
 python3 tests/test_styled_editor.py
 
+# Editor line numbers: toggle, all views, saved setting
+python3 tests/test_line_numbers.py
+
+# Status bar position and word/character count options
+python3 tests/test_status_bar.py
+
 # Styled editor long-note benchmark
 python3 tests/bench_styled_editor.py
 
@@ -163,6 +169,8 @@ The first start creates a sample notebook and notes.
 - **New notebook or tag:** use the **File** or **Notebook** menu.
 - **Search:** `Ctrl+F` or `Ctrl+P`. Search uses a full-text index. It supports words, prefixes, quoted phrases, `title:`, `body:`, `tag:`, `notebook:` and filters such as `is:todo`. Long note lists load in parts as you scroll.
 - **Layout:** use **View**, the buttons above the editor, or `Ctrl+1`, `Ctrl+2` and `Ctrl+3` to switch between **Editor only**, **Split** and **Styled**. Use **View > Zoom in / Zoom out / Reset zoom**, `Ctrl++` / `Ctrl+-` / `Ctrl+0`, or `Ctrl+Mouse wheel` to zoom the active view. Use **View > Dark mode** or `Ctrl+Shift+M` to switch between the light and dark themes.
+- **Line numbers:** line numbers are on by default in the editor. Use **View > Line numbers** or the **Appearance** page in Settings to show or hide them. JopXP remembers this setting.
+- **Status bar:** the status bar shows the cursor line and column position, word and character counts, and notebook totals. Use **View > Status bar: line and column** or **View > Status bar: word and character counts**, or the **Appearance** page in Settings, to show or hide each option. Character counts exclude line breaks. JopXP remembers both settings.
 - **Styled view:** edit the Markdown source with visual styling. Headings are larger, and bold, italic, strikethrough, code, quotes, links and list markers are styled. The saved text is always plain Markdown.
 - **Distraction-free mode:** press `F11` to fill the screen with the note title and current view, with no menus or panels. Press `F2` or right-click to show or hide the formatting icons. Use **View > Distraction-free background** to choose a soft color around the edit surface. Press `F11` or `Esc` to return.
 - **Resize and collapse panels:** drag the right edge of the notebooks panel or the note list to change its width. JopXP remembers the widths. Click the small arrow at the top right of a panel or press `Ctrl+Shift+B` / `Ctrl+Shift+L` to collapse or show it.

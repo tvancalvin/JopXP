@@ -229,7 +229,8 @@ struct SettingsState {
     HWND extra1 = nullptr, extra2 = nullptr, pathStyle = nullptr;
     HWND e2eeCheck = nullptr, e2eePass = nullptr;
     HWND confirm = nullptr, restore = nullptr;
-    HWND editorSize = nullptr, previewSize = nullptr, counts = nullptr, resetAppearance = nullptr;
+    HWND editorSize = nullptr, previewSize = nullptr, counts = nullptr, lineNumbers = nullptr;
+    HWND statusPosition = nullptr, statusCounts = nullptr, resetAppearance = nullptr;
     HWND backupAuto = nullptr, backupInterval = nullptr, backupKeep = nullptr, backupNowBtn = nullptr, backupRestoreBtn = nullptr, backupOpenBtn = nullptr, backupList = nullptr;
     std::vector<std::wstring> backupListPaths;
     HWND openData = nullptr;
@@ -272,7 +273,8 @@ const int ID_TARGET = 3001, ID_URL = 3002, ID_USER = 3003, ID_PASS = 3004, ID_FO
           ID_AUTOSYNC = 3007, ID_TEST = 3008, ID_BROWSE = 3009, ID_SYNCNOW = 3010, ID_ALLOWSELF = 3011,
           ID_E2EE = 3012, ID_E2EEPASS = 3013, ID_EXTRA1 = 3014, ID_EXTRA2 = 3015, ID_PATHSYLE = 3016,
           ID_CONFIRM = 3021, ID_RESTORE = 3022, ID_EDITORSIZE = 3031, ID_PREVIEWSIZE = 3032, ID_COUNTS = 3033,
-          ID_RESETAPPEAR = 3034, ID_OPENDATA = 3041, ID_BACKUPAUTO = 3051, ID_BACKUPINTERVAL = 3052,
+          ID_RESETAPPEAR = 3034, ID_LINENUMBERS = 3035, ID_STATPOS = 3036, ID_STATCOUNTS = 3037,
+          ID_OPENDATA = 3041, ID_BACKUPAUTO = 3051, ID_BACKUPINTERVAL = 3052,
           ID_BACKUPKEEP = 3053, ID_BACKUPNOW = 3054, ID_BACKUPRESTORE = 3055, ID_BACKUPOPEN = 3056,
           ID_BACKUPLIST = 3057, ID_NAV_BASE = 3060;
 
@@ -384,8 +386,11 @@ void settingsLayoutPage(SettingsState* st) {
     show(st->testBtn, syncPage && tg != 0); show(st->syncNowBtn, syncPage && tg != 0);
     show(st->e2eeCheck, syncPage && tg != 0); show(st->e2eePass, syncPage && tg != 0);
     show(st->confirm, st->page == PAGE_GENERAL); show(st->restore, st->page == PAGE_GENERAL);
-    show(st->editorSize, st->page == PAGE_APPEARANCE); show(st->previewSize, st->page == PAGE_APPEARANCE);
-    show(st->counts, st->page == PAGE_APPEARANCE); show(st->resetAppearance, st->page == PAGE_APPEARANCE);
+    bool appearancePage = st->page == PAGE_APPEARANCE;
+    show(st->editorSize, appearancePage); show(st->previewSize, appearancePage);
+    show(st->counts, appearancePage); show(st->lineNumbers, appearancePage);
+    show(st->statusPosition, appearancePage); show(st->statusCounts, appearancePage);
+    show(st->resetAppearance, appearancePage);
     bool backupPage = st->page == PAGE_BACKUP;
     show(st->backupAuto, backupPage); show(st->backupInterval, backupPage); show(st->backupKeep, backupPage);
     show(st->backupNowBtn, backupPage); show(st->backupRestoreBtn, backupPage); show(st->backupOpenBtn, backupPage);
@@ -410,7 +415,10 @@ void settingsLayoutPage(SettingsState* st) {
         MoveWindow(st->editorSize, x0 + 230, 108, 60, 24, TRUE);
         MoveWindow(st->previewSize, x0 + 230, 154, 60, 24, TRUE);
         MoveWindow(st->counts, x0, 198, rw, 22, TRUE);
-        MoveWindow(st->resetAppearance, x0, 240, 150, 28, TRUE);
+        MoveWindow(st->lineNumbers, x0, 226, rw, 22, TRUE);
+        MoveWindow(st->statusPosition, x0, 254, rw, 22, TRUE);
+        MoveWindow(st->statusCounts, x0, 282, rw, 22, TRUE);
+        MoveWindow(st->resetAppearance, x0, 324, 150, 28, TRUE);
     }
     if (st->page == PAGE_BACKUP) {
         MoveWindow(st->backupAuto, x0, 112, rw, 22, TRUE);
@@ -578,6 +586,9 @@ bool saveSettingsFromUi(SettingsState* st, bool requestSync) {
     S.setIntSetting(L"ui.confirmDelete", SendMessageW(st->confirm, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
     S.setIntSetting(L"ui.restoreSelection", SendMessageW(st->restore, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
     S.setIntSetting(L"ui.showCounts", SendMessageW(st->counts, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
+    S.setIntSetting(L"editor.lineNumbers", SendMessageW(st->lineNumbers, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
+    S.setIntSetting(L"ui.statusPosition", SendMessageW(st->statusPosition, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
+    S.setIntSetting(L"ui.statusCounts", SendMessageW(st->statusCounts, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
     saveBackupSettings(st);
 
     int es = _wtoi(util::trim(getText(st->editorSize)).c_str());
@@ -738,7 +749,13 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             st->previewSize = mk(L"EDIT", util::format(L"%d", st->app->previewFontSize), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 154, 60, 24, ID_PREVIEWSIZE);
             st->counts = mk(L"BUTTON", L"Show note counts next to notebooks and tags", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 198, 420, 22, ID_COUNTS);
             SendMessageW(st->counts, BM_SETCHECK, S.getIntSetting(L"ui.showCounts", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
-            st->resetAppearance = mk(L"BUTTON", L"Reset to defaults", WS_TABSTOP | BS_PUSHBUTTON, 184, 240, 150, 28, ID_RESETAPPEAR);
+            st->lineNumbers = mk(L"BUTTON", L"Show line numbers in the editor", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 226, 420, 22, ID_LINENUMBERS);
+            SendMessageW(st->lineNumbers, BM_SETCHECK, S.getIntSetting(L"editor.lineNumbers", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
+            st->statusPosition = mk(L"BUTTON", L"Show line and column position in the status bar", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 254, 420, 22, ID_STATPOS);
+            SendMessageW(st->statusPosition, BM_SETCHECK, S.getIntSetting(L"ui.statusPosition", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
+            st->statusCounts = mk(L"BUTTON", L"Show word and character counts in the status bar", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 282, 420, 22, ID_STATCOUNTS);
+            SendMessageW(st->statusCounts, BM_SETCHECK, S.getIntSetting(L"ui.statusCounts", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
+            st->resetAppearance = mk(L"BUTTON", L"Reset to defaults", WS_TABSTOP | BS_PUSHBUTTON, 184, 324, 150, 28, ID_RESETAPPEAR);
 
             st->backupAuto = mk(L"BUTTON", L"Back up the database automatically", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 112, 420, 22, ID_BACKUPAUTO);
             SendMessageW(st->backupAuto, BM_SETCHECK, S.getIntSetting(L"backup.auto", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -795,6 +812,9 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 SetWindowTextW(st->editorSize, L"11");
                 SetWindowTextW(st->previewSize, L"10");
                 SendMessageW(st->counts, BM_SETCHECK, BST_CHECKED, 0);
+                SendMessageW(st->lineNumbers, BM_SETCHECK, BST_CHECKED, 0);
+                SendMessageW(st->statusPosition, BM_SETCHECK, BST_CHECKED, 0);
+                SendMessageW(st->statusCounts, BM_SETCHECK, BST_CHECKED, 0);
                 return 0;
             }
             if (id == ID_OPENDATA) {
@@ -962,7 +982,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     dTxt(g, L"Tune the editor and preview for your screen.", st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
                     dTxt(g, L"Editor font size (points, 8-24)", st->fBody, RectF((float)x0, 110, 230, 22), DGC(D_TEXT), 0, false, true);
                     dTxt(g, L"Preview font size (points, 8-20)", st->fBody, RectF((float)x0, 156, 230, 22), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Font changes apply when you click Save. The editor uses Consolas or Courier New; the preview uses Tahoma.", st->fTiny, RectF((float)x0, 292, (float)rw, 32), DGC(D_MUTED), 0, false, false, true, 2);
+                    dTxt(g, L"Font changes apply when you click Save. The editor uses Consolas or Courier New; the preview uses Tahoma.", st->fTiny, RectF((float)x0, 376, (float)rw, 32), DGC(D_MUTED), 0, false, false, true, 2);
                 } else if (st->page == PAGE_BACKUP) {
                     dTxt(g, L"Backups", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
                     dTxt(g, L"Keep local copies of your notes database and restore one when you need it.", st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
