@@ -54,7 +54,9 @@ rc=$?
 ready=0
 for _ in $(seq 1 60); do
     if [ -f "$INSTALL/JopXP.exe" ] && [ -f "$INSTALL/JopXP.chm" ] &&
-       [ -f "$INSTALL/README.md" ] && [ -f "$INSTALL/Uninstall.exe" ]; then
+       [ -f "$INSTALL/README.md" ] && [ -f "$INSTALL/Uninstall.exe" ] &&
+       [ -f "$INSTALL/lang/en.ini" ] && [ -f "$INSTALL/lang/es.ini" ] &&
+       [ -f "$INSTALL/lang/fr.ini" ]; then
         ready=1
         break
     fi
@@ -79,6 +81,9 @@ check_hash() {
 check_hash "$INSTALL/JopXP.exe" "$RELEASE_EXE" "JopXP.exe"
 check_hash "$INSTALL/JopXP.chm" "$RELEASE_CHM" "JopXP.chm"
 check_hash "$INSTALL/README.md" "$RELEASE_README" "README.md"
+for lang in en es fr; do
+    check_hash "$INSTALL/lang/$lang.ini" "lang/$lang.ini" "lang/$lang.ini"
+done
 [ -f "$INSTALL/Uninstall.exe" ] || fail "Uninstall.exe was not installed"
 pass "Uninstall.exe exists"
 
@@ -90,7 +95,9 @@ rc=$?
 removed=0
 for _ in $(seq 1 80); do
     if [ ! -e "$INSTALL/JopXP.exe" ] && [ ! -e "$INSTALL/JopXP.chm" ] &&
-       [ ! -e "$INSTALL/README.md" ] && [ ! -e "$INSTALL/Uninstall.exe" ]; then
+       [ ! -e "$INSTALL/README.md" ] && [ ! -e "$INSTALL/Uninstall.exe" ] &&
+       [ ! -e "$INSTALL/lang/en.ini" ] && [ ! -e "$INSTALL/lang/es.ini" ] &&
+       [ ! -e "$INSTALL/lang/fr.ini" ]; then
         removed=1
         break
     fi
@@ -98,12 +105,12 @@ for _ in $(seq 1 80); do
 done
 [ "$removed" -eq 1 ] || fail "uninstaller did not remove the installed files"
 
-for f in JopXP.exe JopXP.chm README.md Uninstall.exe; do
+for f in JopXP.exe JopXP.chm README.md Uninstall.exe lang/en.ini lang/es.ini lang/fr.ini; do
     [ ! -e "$INSTALL/$f" ] || fail "file remains after uninstall: $f"
 done
 if [ -d "$INSTALL" ] && [ -n "$(ls -A "$INSTALL" 2>/dev/null)" ]; then
     fail "files remain in install folder after uninstall: $(ls -A "$INSTALL" | tr '\n' ' ')"
 fi
-pass "uninstaller removed JopXP.exe, JopXP.chm, README.md, and Uninstall.exe"
+pass "uninstaller removed JopXP.exe, JopXP.chm, README.md, lang files, and Uninstall.exe"
 
 echo "RELEASE CHECK PASSED"

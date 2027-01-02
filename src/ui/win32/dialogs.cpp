@@ -1,5 +1,6 @@
 // JopXP - modal dialogs: text prompt, settings, note history
 #include "ui.h"
+#include "core/i18n.h"
 #include "core/markdown.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -146,8 +147,8 @@ LRESULT CALLBACK PromptProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             st->bg = CreateSolidBrush(D_BG);
             HWND lab = CreateWindowExW(0, L"STATIC", st->label.c_str(), WS_CHILD | WS_VISIBLE, 20, 18, 400, 22, h, nullptr, nullptr, nullptr);
             st->edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", st->initial.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 20, 48, 400, 26, h, (HMENU)3101, nullptr, nullptr);
-            HWND ok = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 244, 96, 84, 28, h, (HMENU)IDOK, nullptr, nullptr);
-            HWND cancel = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 336, 96, 84, 28, h, (HMENU)IDCANCEL, nullptr, nullptr);
+            HWND ok = CreateWindowExW(0, L"BUTTON", i18n::tr(L"OK").c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 244, 96, 84, 28, h, (HMENU)IDOK, nullptr, nullptr);
+            HWND cancel = CreateWindowExW(0, L"BUTTON", i18n::tr(L"Cancel").c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP, 336, 96, 84, 28, h, (HMENU)IDCANCEL, nullptr, nullptr);
             SendMessageW(lab, WM_SETFONT, (WPARAM)st->font, TRUE);
             SendMessageW(st->edit, WM_SETFONT, (WPARAM)st->font, TRUE);
             SendMessageW(ok, WM_SETFONT, (WPARAM)st->font, TRUE);
@@ -228,7 +229,7 @@ struct SettingsState {
          allowSelf = nullptr, testBtn = nullptr, browseBtn = nullptr, syncNowBtn = nullptr;
     HWND extra1 = nullptr, extra2 = nullptr, pathStyle = nullptr;
     HWND e2eeCheck = nullptr, e2eePass = nullptr;
-    HWND confirm = nullptr, restore = nullptr;
+    HWND confirm = nullptr, restore = nullptr, language = nullptr;
     HWND editorSize = nullptr, previewSize = nullptr, counts = nullptr, lineNumbers = nullptr;
     HWND statusPosition = nullptr, statusCounts = nullptr, resetAppearance = nullptr;
     HWND backupAuto = nullptr, backupInterval = nullptr, backupKeep = nullptr, backupNowBtn = nullptr, backupRestoreBtn = nullptr, backupOpenBtn = nullptr, backupList = nullptr;
@@ -274,11 +275,11 @@ const int ID_TARGET = 3001, ID_URL = 3002, ID_USER = 3003, ID_PASS = 3004, ID_FO
           ID_E2EE = 3012, ID_E2EEPASS = 3013, ID_EXTRA1 = 3014, ID_EXTRA2 = 3015, ID_PATHSYLE = 3016,
           ID_CONFIRM = 3021, ID_RESTORE = 3022, ID_EDITORSIZE = 3031, ID_PREVIEWSIZE = 3032, ID_COUNTS = 3033,
           ID_RESETAPPEAR = 3034, ID_LINENUMBERS = 3035, ID_STATPOS = 3036, ID_STATCOUNTS = 3037,
-          ID_OPENDATA = 3041, ID_BACKUPAUTO = 3051, ID_BACKUPINTERVAL = 3052,
+          ID_OPENDATA = 3041, ID_LANGUAGE = 3042, ID_BACKUPAUTO = 3051, ID_BACKUPINTERVAL = 3052,
           ID_BACKUPKEEP = 3053, ID_BACKUPNOW = 3054, ID_BACKUPRESTORE = 3055, ID_BACKUPOPEN = 3056,
           ID_BACKUPLIST = 3057, ID_NAV_BASE = 3060;
 
-struct SyncFieldDef { HWND ctrl; const wchar_t* label; };
+struct SyncFieldDef { HWND ctrl; std::wstring label; };
 const int SYNC_FIELD_Y = 154, SYNC_FIELD_PITCH = 38;
 struct SyncFieldPos { int x, y, w; }; // y is the edit control top; label sits 15 px above it
 SyncFieldPos syncFieldPos(int tg, int i, int x0, int rw) {
@@ -295,29 +296,29 @@ SyncFieldPos syncFieldPos(int tg, int i, int x0, int rw) {
 std::vector<SyncFieldDef> syncFieldsFor(SettingsState* st, int tg) {
     std::vector<SyncFieldDef> f;
     if (tg == 1) {
-        f.push_back({ st->url, L"WebDAV URL" });
-        f.push_back({ st->user, L"Username" });
-        f.push_back({ st->pass, L"Password or app password" });
+        f.push_back({ st->url, i18n::tr(L"WebDAV URL") });
+        f.push_back({ st->user, i18n::tr(L"Username") });
+        f.push_back({ st->pass, i18n::tr(L"Password or app password") });
     } else if (tg == 2) {
-        f.push_back({ st->folder, L"Sync folder" });
+        f.push_back({ st->folder, i18n::tr(L"Sync folder") });
     } else if (tg == 3) {
-        f.push_back({ st->url, L"Server URL" });
-        f.push_back({ st->user, L"Email" });
-        f.push_back({ st->pass, L"Password" });
+        f.push_back({ st->url, i18n::tr(L"Server URL") });
+        f.push_back({ st->user, i18n::tr(L"Email") });
+        f.push_back({ st->pass, i18n::tr(L"Password") });
     } else if (tg == 4) {
-        f.push_back({ st->extra1, L"Bucket" });
-        f.push_back({ st->extra2, L"Region (e.g. us-east-1)" });
-        f.push_back({ st->url, L"Endpoint URL (optional)" });
-        f.push_back({ st->user, L"Access key" });
-        f.push_back({ st->pass, L"Secret key" });
+        f.push_back({ st->extra1, i18n::tr(L"Bucket") });
+        f.push_back({ st->extra2, i18n::tr(L"Region (e.g. us-east-1)") });
+        f.push_back({ st->url, i18n::tr(L"Endpoint URL (optional)") });
+        f.push_back({ st->user, i18n::tr(L"Access key") });
+        f.push_back({ st->pass, i18n::tr(L"Secret key") });
     } else if (tg == 5) {
-        f.push_back({ st->user, L"App key" });
-        f.push_back({ st->pass, L"App secret" });
-        f.push_back({ st->extra1, L"Refresh token" });
+        f.push_back({ st->user, i18n::tr(L"App key") });
+        f.push_back({ st->pass, i18n::tr(L"App secret") });
+        f.push_back({ st->extra1, i18n::tr(L"Refresh token") });
     } else if (tg == 6) {
-        f.push_back({ st->user, L"Client ID" });
-        f.push_back({ st->pass, L"Client secret (optional)" });
-        f.push_back({ st->extra1, L"Refresh token" });
+        f.push_back({ st->user, i18n::tr(L"Client ID") });
+        f.push_back({ st->pass, i18n::tr(L"Client secret (optional)") });
+        f.push_back({ st->extra1, i18n::tr(L"Refresh token") });
     }
     return f;
 }
@@ -386,6 +387,12 @@ void settingsLayoutPage(SettingsState* st) {
     show(st->testBtn, syncPage && tg != 0); show(st->syncNowBtn, syncPage && tg != 0);
     show(st->e2eeCheck, syncPage && tg != 0); show(st->e2eePass, syncPage && tg != 0);
     show(st->confirm, st->page == PAGE_GENERAL); show(st->restore, st->page == PAGE_GENERAL);
+    show(st->language, st->page == PAGE_GENERAL);
+    if (st->page == PAGE_GENERAL) {
+        MoveWindow(st->language, x0 + 230, 78, 200, 120, TRUE);
+        MoveWindow(st->confirm, x0, 150, rw, 22, TRUE);
+        MoveWindow(st->restore, x0, 180, rw, 22, TRUE);
+    }
     bool appearancePage = st->page == PAGE_APPEARANCE;
     show(st->editorSize, appearancePage); show(st->previewSize, appearancePage);
     show(st->counts, appearancePage); show(st->lineNumbers, appearancePage);
@@ -506,33 +513,33 @@ bool saveSettingsFromUi(SettingsState* st, bool requestSync) {
     int tg = (int)SendMessageW(st->target, CB_GETCURSEL, 0, 0);
     std::wstring newTarget = targetKey(tg);
     captureSettingsFields(st);
-    auto fail = [&](const wchar_t* msg, HWND focus) {
-        MessageBoxW(st->hwnd, msg, L"Settings", MB_OK | MB_ICONINFORMATION);
+    auto fail = [&](const std::wstring& msg, HWND focus) {
+        MessageBoxW(st->hwnd, msg.c_str(), i18n::tr(L"Settings").c_str(), MB_OK | MB_ICONINFORMATION);
         settingsPageFromNav(st, PAGE_SYNC);
         if (focus) SetFocus(focus);
         return false;
     };
-    if (tg == 1 && st->vals[1][0].empty()) return fail(L"Enter the WebDAV URL, for example https://example.com/joplin", st->url);
-    if (tg == 2 && st->folderPath.empty()) return fail(L"Choose a folder for the local sync target.", st->folder);
+    if (tg == 1 && st->vals[1][0].empty()) return fail(i18n::tr(L"Enter the WebDAV URL, for example https://example.com/joplin"), st->url);
+    if (tg == 2 && st->folderPath.empty()) return fail(i18n::tr(L"Choose a folder for the local sync target."), st->folder);
     if (tg == 3) {
-        if (st->vals[3][0].empty()) return fail(L"Enter the Joplin Server URL, for example https://joplin.example.com", st->url);
-        if (st->vals[3][1].empty()) return fail(L"Enter the email address for your Joplin Server account.", st->user);
-        if (st->vals[3][2].empty()) return fail(L"Enter the password for your Joplin Server account.", st->pass);
+        if (st->vals[3][0].empty()) return fail(i18n::tr(L"Enter the Joplin Server URL, for example https://joplin.example.com"), st->url);
+        if (st->vals[3][1].empty()) return fail(i18n::tr(L"Enter the email address for your Joplin Server account."), st->user);
+        if (st->vals[3][2].empty()) return fail(i18n::tr(L"Enter the password for your Joplin Server account."), st->pass);
     }
     if (tg == 4) {
-        if (st->vals[4][3].empty()) return fail(L"Enter the S3 bucket name.", st->extra1);
-        if (st->vals[4][1].empty()) return fail(L"Enter the S3 access key.", st->user);
-        if (st->vals[4][2].empty()) return fail(L"Enter the S3 secret key.", st->pass);
+        if (st->vals[4][3].empty()) return fail(i18n::tr(L"Enter the S3 bucket name."), st->extra1);
+        if (st->vals[4][1].empty()) return fail(i18n::tr(L"Enter the S3 access key."), st->user);
+        if (st->vals[4][2].empty()) return fail(i18n::tr(L"Enter the S3 secret key."), st->pass);
         if (st->vals[4][4].empty()) st->vals[4][4] = L"us-east-1";
     }
     if (tg == 5) {
-        if (st->vals[5][1].empty()) return fail(L"Enter the Dropbox app key.", st->user);
-        if (st->vals[5][2].empty()) return fail(L"Enter the Dropbox app secret.", st->pass);
-        if (st->vals[5][3].empty()) return fail(L"Enter the Dropbox refresh token.", st->extra1);
+        if (st->vals[5][1].empty()) return fail(i18n::tr(L"Enter the Dropbox app key."), st->user);
+        if (st->vals[5][2].empty()) return fail(i18n::tr(L"Enter the Dropbox app secret."), st->pass);
+        if (st->vals[5][3].empty()) return fail(i18n::tr(L"Enter the Dropbox refresh token."), st->extra1);
     }
     if (tg == 6) {
-        if (st->vals[6][1].empty()) return fail(L"Enter the OneDrive client ID.", st->user);
-        if (st->vals[6][3].empty()) return fail(L"Enter the OneDrive refresh token.", st->extra1);
+        if (st->vals[6][1].empty()) return fail(i18n::tr(L"Enter the OneDrive client ID."), st->user);
+        if (st->vals[6][3].empty()) return fail(i18n::tr(L"Enter the OneDrive refresh token."), st->extra1);
     }
 
     // Validate the encryption password before writing any settings, so a failed
@@ -542,7 +549,7 @@ bool saveSettingsFromUi(SettingsState* st, bool requestSync) {
     if (e2eePass.empty() && e2eeOn && S.getIntSetting(L"sync.e2ee.enabled", 0) != 0) {
         e2eePass = util::unprotectSecret(S.getSetting(L"sync.e2ee.password", L""));
     }
-    if (e2eeOn && util::trim(e2eePass).empty()) return fail(L"Enter an encryption password. JopXP needs it to encrypt and decrypt your notes on the sync target.", st->e2eePass);
+    if (e2eeOn && util::trim(e2eePass).empty()) return fail(i18n::tr(L"Enter an encryption password. JopXP needs it to encrypt and decrypt your notes on the sync target."), st->e2eePass);
 
     // Compare the selected target's old settings with the new ones before saving.
     std::wstring oldTarget = util::lower(S.getSetting(L"sync.target", L"none"));
@@ -588,6 +595,11 @@ bool saveSettingsFromUi(SettingsState* st, bool requestSync) {
 
     S.setIntSetting(L"ui.confirmDelete", SendMessageW(st->confirm, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
     S.setIntSetting(L"ui.restoreSelection", SendMessageW(st->restore, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
+    int langSel = (int)SendMessageW(st->language, CB_GETCURSEL, 0, 0);
+    const auto& langs = i18n::languages();
+    std::wstring langCode = L"en";
+    if (langSel >= 0 && langSel < (int)langs.size()) langCode = langs[(size_t)langSel].code;
+    S.setSetting(L"ui.language", langCode);
     S.setIntSetting(L"ui.showCounts", SendMessageW(st->counts, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
     S.setIntSetting(L"editor.lineNumbers", SendMessageW(st->lineNumbers, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
     S.setIntSetting(L"ui.statusPosition", SendMessageW(st->statusPosition, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
@@ -617,47 +629,48 @@ bool saveSettingsFromUi(SettingsState* st, bool requestSync) {
 
 void settingsTestConnection(SettingsState* st) {
     int tg = (int)SendMessageW(st->target, CB_GETCURSEL, 0, 0);
-    if (tg == 0) { MessageBoxW(st->hwnd, L"Choose a sync target first.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
+    std::wstring title = i18n::tr(L"Test connection");
+    if (tg == 0) { MessageBoxW(st->hwnd, i18n::tr(L"Choose a sync target first.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
     captureSettingsFields(st);
     std::wstring err;
     if (tg == 2) {
         std::wstring p = st->folderPath;
-        if (p.empty()) { MessageBoxW(st->hwnd, L"Choose a folder first.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
-        if (util::ensureDir(p)) MessageBoxW(st->hwnd, L"Folder OK. JopXP can write to this sync folder.", L"Test connection", MB_OK | MB_ICONINFORMATION);
-        else MessageBoxW(st->hwnd, L"JopXP cannot create or open this folder.", L"Test connection", MB_OK | MB_ICONERROR);
+        if (p.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Choose a folder first.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
+        if (util::ensureDir(p)) MessageBoxW(st->hwnd, i18n::tr(L"Folder OK. JopXP can write to this sync folder.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION);
+        else MessageBoxW(st->hwnd, i18n::tr(L"JopXP cannot create or open this folder.").c_str(), title.c_str(), MB_OK | MB_ICONERROR);
         return;
     }
     SyncConfig cfg;
     activeTargetSignature(st, tg, &cfg);
     WaitCursor wait;
     bool ok = false;
-    const wchar_t* okMsg = L"Connection OK.";
+    std::wstring okMsg = i18n::tr(L"Connection OK.");
     if (tg == 1) {
-        if (cfg.url.empty()) { MessageBoxW(st->hwnd, L"Enter the WebDAV URL first.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
+        if (cfg.url.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Enter the WebDAV URL first.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
         ok = testWebDav(cfg, err);
-        okMsg = L"Connection OK. The WebDAV folder is reachable.";
+        okMsg = i18n::tr(L"Connection OK. The WebDAV folder is reachable.");
     } else if (tg == 3) {
-        if (cfg.url.empty()) { MessageBoxW(st->hwnd, L"Enter the Joplin Server URL first.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
-        if (cfg.username.empty()) { MessageBoxW(st->hwnd, L"Enter the email address for your Joplin Server account.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
-        if (cfg.password.empty()) { MessageBoxW(st->hwnd, L"Enter the password for your Joplin Server account.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
+        if (cfg.url.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Enter the Joplin Server URL first.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
+        if (cfg.username.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Enter the email address for your Joplin Server account.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
+        if (cfg.password.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Enter the password for your Joplin Server account.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
         ok = testJoplinServer(cfg, err);
-        okMsg = L"Connection OK. Logged in to Joplin Server.";
+        okMsg = i18n::tr(L"Connection OK. Logged in to Joplin Server.");
     } else if (tg == 4) {
-        if (cfg.s3Bucket.empty()) { MessageBoxW(st->hwnd, L"Enter the S3 bucket name first.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
-        if (cfg.s3AccessKey.empty() || cfg.s3SecretKey.empty()) { MessageBoxW(st->hwnd, L"Enter the S3 access key and secret key.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
+        if (cfg.s3Bucket.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Enter the S3 bucket name first.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
+        if (cfg.s3AccessKey.empty() || cfg.s3SecretKey.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Enter the S3 access key and secret key.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
         ok = testS3(cfg, err);
-        okMsg = L"Connection OK. The S3 bucket is reachable.";
+        okMsg = i18n::tr(L"Connection OK. The S3 bucket is reachable.");
     } else if (tg == 5) {
-        if (cfg.dropboxAppKey.empty() || cfg.dropboxAppSecret.empty() || cfg.dropboxRefreshToken.empty()) { MessageBoxW(st->hwnd, L"Enter the Dropbox app key, app secret and refresh token.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
+        if (cfg.dropboxAppKey.empty() || cfg.dropboxAppSecret.empty() || cfg.dropboxRefreshToken.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Enter the Dropbox app key, app secret and refresh token.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
         ok = testDropbox(cfg, err);
-        okMsg = L"Connection OK. Signed in to Dropbox.";
+        okMsg = i18n::tr(L"Connection OK. Signed in to Dropbox.");
     } else if (tg == 6) {
-        if (cfg.oneDriveClientId.empty() || cfg.oneDriveRefreshToken.empty()) { MessageBoxW(st->hwnd, L"Enter the OneDrive client ID and refresh token.", L"Test connection", MB_OK | MB_ICONINFORMATION); return; }
+        if (cfg.oneDriveClientId.empty() || cfg.oneDriveRefreshToken.empty()) { MessageBoxW(st->hwnd, i18n::tr(L"Enter the OneDrive client ID and refresh token.").c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION); return; }
         ok = testOneDrive(cfg, err);
-        okMsg = L"Connection OK. Signed in to OneDrive.";
+        okMsg = i18n::tr(L"Connection OK. Signed in to OneDrive.");
     }
-    if (ok) MessageBoxW(st->hwnd, okMsg, L"Test connection", MB_OK | MB_ICONINFORMATION);
-    else MessageBoxW(st->hwnd, (L"Could not connect.\n\n" + err).c_str(), L"Test connection", MB_OK | MB_ICONERROR);
+    if (ok) MessageBoxW(st->hwnd, okMsg.c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION);
+    else MessageBoxW(st->hwnd, i18n::trf(L"Could not connect.\n\n%s", err.c_str()).c_str(), title.c_str(), MB_OK | MB_ICONERROR);
 }
 
 LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -714,67 +727,75 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             st->vals[6][3] = util::unprotectSecret(S.getSetting(L"sync.onedrive.refreshToken", L""));
             int initTg = targetIndex(S.getSetting(L"sync.target", L"none"));
             st->target = mk(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 184, 100, 300, 180, ID_TARGET);
-            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)L"None (sync is off)");
-            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)L"WebDAV (Nextcloud, ownCloud, Apache, nginx)");
-            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)L"Local folder (Joplin format)");
-            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)L"Joplin Server / Joplin Cloud");
-            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)L"S3-compatible storage (AWS S3, MinIO, Wasabi)");
-            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)L"Dropbox (own app key and refresh token)");
-            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)L"OneDrive (own app registration and refresh token)");
+            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)i18n::tr(L"None (sync is off)").c_str());
+            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)i18n::tr(L"WebDAV (Nextcloud, ownCloud, Apache, nginx)").c_str());
+            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)i18n::tr(L"Local folder (Joplin format)").c_str());
+            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)i18n::tr(L"Joplin Server / Joplin Cloud").c_str());
+            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)i18n::tr(L"S3-compatible storage (AWS S3, MinIO, Wasabi)").c_str());
+            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)i18n::tr(L"Dropbox (own app key and refresh token)").c_str());
+            SendMessageW(st->target, CB_ADDSTRING, 0, (LPARAM)i18n::tr(L"OneDrive (own app registration and refresh token)").c_str());
             SendMessageW(st->target, CB_SETCURSEL, initTg, 0);
+            st->language = mk(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 184, 78, 200, 120, ID_LANGUAGE);
+            int langSel = 0;
+            const auto& langs = i18n::languages();
+            for (size_t i = 0; i < langs.size(); ++i) {
+                SendMessageW(st->language, CB_ADDSTRING, 0, (LPARAM)langs[i].name);
+                if (i18n::current() == langs[i].code) langSel = (int)i;
+            }
+            SendMessageW(st->language, CB_SETCURSEL, langSel, 0);
             st->url = mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER, 184, 168, 300, 24, ID_URL);
             st->folder = mk(L"EDIT", st->folderPath, WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER, 184, 168, 300, 24, ID_FOLDER);
-            st->browseBtn = mk(L"BUTTON", L"Browse...", WS_TABSTOP | BS_PUSHBUTTON, 492, 167, 88, 26, ID_BROWSE);
+            st->browseBtn = mk(L"BUTTON", i18n::tr(L"Browse..."), WS_TABSTOP | BS_PUSHBUTTON, 492, 167, 88, 26, ID_BROWSE);
             st->user = mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER, 184, 218, 300, 24, ID_USER);
             st->pass = mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD | WS_BORDER, 184, 268, 300, 24, ID_PASS);
             st->extra1 = mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER, 184, 318, 300, 24, ID_EXTRA1);
             st->extra2 = mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER, 184, 368, 300, 24, ID_EXTRA2);
             loadSettingsFields(st, initTg);
-            st->allowSelf = mk(L"BUTTON", L"Allow self-signed HTTPS certificates", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 370, 380, 20, ID_ALLOWSELF);
+            st->allowSelf = mk(L"BUTTON", i18n::tr(L"Allow self-signed HTTPS certificates"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 370, 380, 20, ID_ALLOWSELF);
             SendMessageW(st->allowSelf, BM_SETCHECK, S.getIntSetting(L"sync.allowSelfSigned", 0) ? BST_CHECKED : BST_UNCHECKED, 0);
-            st->pathStyle = mk(L"BUTTON", L"Path-style URLs (MinIO, some S3)", WS_TABSTOP | BS_AUTOCHECKBOX, 420, 245, 232, 20, ID_PATHSYLE);
+            st->pathStyle = mk(L"BUTTON", i18n::tr(L"Path-style URLs (MinIO, some S3)"), WS_TABSTOP | BS_AUTOCHECKBOX, 420, 245, 232, 20, ID_PATHSYLE);
             SendMessageW(st->pathStyle, BM_SETCHECK, S.getIntSetting(L"sync.s3.forcePathStyle", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
             st->interval = mk(L"EDIT", util::format(L"%d", std::max(1, S.getIntSetting(L"sync.interval", 5))), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 322, 60, 22, ID_INTERVAL);
-            st->autoSync = mk(L"BUTTON", L"Sync automatically in the background (at most once per interval)", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 342, 420, 20, ID_AUTOSYNC);
+            st->autoSync = mk(L"BUTTON", i18n::tr(L"Sync automatically in the background (at most once per interval)"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 342, 420, 20, ID_AUTOSYNC);
             SendMessageW(st->autoSync, BM_SETCHECK, S.getIntSetting(L"sync.auto", 0) ? BST_CHECKED : BST_UNCHECKED, 0);
-            st->e2eeCheck = mk(L"BUTTON", L"Encrypt notes on the sync target (end-to-end encryption)", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 360, 420, 20, ID_E2EE);
+            st->e2eeCheck = mk(L"BUTTON", i18n::tr(L"Encrypt notes on the sync target (end-to-end encryption)"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 360, 420, 20, ID_E2EE);
             SendMessageW(st->e2eeCheck, BM_SETCHECK, S.getIntSetting(L"sync.e2ee.enabled", 0) ? BST_CHECKED : BST_UNCHECKED, 0);
             st->e2eePass = mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD | WS_BORDER, 414, 380, 238, 22, ID_E2EEPASS);
-            st->testBtn = mk(L"BUTTON", L"Test connection", WS_TABSTOP | BS_PUSHBUTTON, 184, 406, 132, 26, ID_TEST);
-            st->syncNowBtn = mk(L"BUTTON", L"Sync now", WS_TABSTOP | BS_PUSHBUTTON, 326, 406, 112, 26, ID_SYNCNOW);
+            st->testBtn = mk(L"BUTTON", i18n::tr(L"Test connection"), WS_TABSTOP | BS_PUSHBUTTON, 184, 406, 132, 26, ID_TEST);
+            st->syncNowBtn = mk(L"BUTTON", i18n::tr(L"Sync now"), WS_TABSTOP | BS_PUSHBUTTON, 326, 406, 112, 26, ID_SYNCNOW);
 
-            st->confirm = mk(L"BUTTON", L"Ask before deleting a note, notebook or tag", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 134, 420, 22, ID_CONFIRM);
+            st->confirm = mk(L"BUTTON", i18n::tr(L"Ask before deleting a note, notebook or tag"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 150, 420, 22, ID_CONFIRM);
             SendMessageW(st->confirm, BM_SETCHECK, S.getIntSetting(L"ui.confirmDelete", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
-            st->restore = mk(L"BUTTON", L"Remember the last selected note and restore it at startup", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 164, 420, 22, ID_RESTORE);
+            st->restore = mk(L"BUTTON", i18n::tr(L"Remember the last selected note and restore it at startup"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 180, 420, 22, ID_RESTORE);
             SendMessageW(st->restore, BM_SETCHECK, S.getIntSetting(L"ui.restoreSelection", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
 
             st->editorSize = mk(L"EDIT", util::format(L"%d", st->app->editorFontSize), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 108, 60, 24, ID_EDITORSIZE);
             st->previewSize = mk(L"EDIT", util::format(L"%d", st->app->previewFontSize), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 154, 60, 24, ID_PREVIEWSIZE);
-            st->counts = mk(L"BUTTON", L"Show note counts next to notebooks and tags", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 198, 420, 22, ID_COUNTS);
+            st->counts = mk(L"BUTTON", i18n::tr(L"Show note counts next to notebooks and tags"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 198, 420, 22, ID_COUNTS);
             SendMessageW(st->counts, BM_SETCHECK, S.getIntSetting(L"ui.showCounts", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
-            st->lineNumbers = mk(L"BUTTON", L"Show line numbers in the editor", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 226, 420, 22, ID_LINENUMBERS);
+            st->lineNumbers = mk(L"BUTTON", i18n::tr(L"Show line numbers in the editor"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 226, 420, 22, ID_LINENUMBERS);
             SendMessageW(st->lineNumbers, BM_SETCHECK, S.getIntSetting(L"editor.lineNumbers", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
-            st->statusPosition = mk(L"BUTTON", L"Show line and column position in the status bar", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 254, 420, 22, ID_STATPOS);
+            st->statusPosition = mk(L"BUTTON", i18n::tr(L"Show line and column position in the status bar"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 254, 420, 22, ID_STATPOS);
             SendMessageW(st->statusPosition, BM_SETCHECK, S.getIntSetting(L"ui.statusPosition", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
-            st->statusCounts = mk(L"BUTTON", L"Show word and character counts in the status bar", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 282, 420, 22, ID_STATCOUNTS);
+            st->statusCounts = mk(L"BUTTON", i18n::tr(L"Show word and character counts in the status bar"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 282, 420, 22, ID_STATCOUNTS);
             SendMessageW(st->statusCounts, BM_SETCHECK, S.getIntSetting(L"ui.statusCounts", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
-            st->resetAppearance = mk(L"BUTTON", L"Reset to defaults", WS_TABSTOP | BS_PUSHBUTTON, 184, 324, 150, 28, ID_RESETAPPEAR);
+            st->resetAppearance = mk(L"BUTTON", i18n::tr(L"Reset to defaults"), WS_TABSTOP | BS_PUSHBUTTON, 184, 324, 150, 28, ID_RESETAPPEAR);
 
-            st->backupAuto = mk(L"BUTTON", L"Back up automatically", WS_TABSTOP | BS_AUTOCHECKBOX, 184, 112, 420, 22, ID_BACKUPAUTO);
+            st->backupAuto = mk(L"BUTTON", i18n::tr(L"Back up automatically"), WS_TABSTOP | BS_AUTOCHECKBOX, 184, 112, 420, 22, ID_BACKUPAUTO);
             SendMessageW(st->backupAuto, BM_SETCHECK, S.getIntSetting(L"backup.auto", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
             st->backupInterval = mk(L"EDIT", util::format(L"%d", std::max(1, S.getIntSetting(L"backup.intervalHours", 24))), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 144, 60, 22, ID_BACKUPINTERVAL);
             st->backupKeep = mk(L"EDIT", util::format(L"%d", std::max(1, S.getIntSetting(L"backup.keep", 10))), WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 414, 176, 60, 22, ID_BACKUPKEEP);
-            st->backupNowBtn = mk(L"BUTTON", L"Back up now", WS_TABSTOP | BS_PUSHBUTTON, 184, 214, 112, 28, ID_BACKUPNOW);
-            st->backupRestoreBtn = mk(L"BUTTON", L"Restore selected...", WS_TABSTOP | BS_PUSHBUTTON, 306, 214, 150, 28, ID_BACKUPRESTORE);
-            st->backupOpenBtn = mk(L"BUTTON", L"Open backups folder", WS_TABSTOP | BS_PUSHBUTTON, 466, 214, 150, 28, ID_BACKUPOPEN);
+            st->backupNowBtn = mk(L"BUTTON", i18n::tr(L"Back up now"), WS_TABSTOP | BS_PUSHBUTTON, 184, 214, 112, 28, ID_BACKUPNOW);
+            st->backupRestoreBtn = mk(L"BUTTON", i18n::tr(L"Restore selected..."), WS_TABSTOP | BS_PUSHBUTTON, 306, 214, 150, 28, ID_BACKUPRESTORE);
+            st->backupOpenBtn = mk(L"BUTTON", i18n::tr(L"Open backups folder"), WS_TABSTOP | BS_PUSHBUTTON, 466, 214, 150, 28, ID_BACKUPOPEN);
             st->backupList = mk(L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, 184, 256, 460, 170, ID_BACKUPLIST);
 
-            st->openData = mk(L"BUTTON", L"Open data folder", WS_TABSTOP | BS_PUSHBUTTON, 184, 300, 150, 28, ID_OPENDATA);
+            st->openData = mk(L"BUTTON", i18n::tr(L"Open data folder"), WS_TABSTOP | BS_PUSHBUTTON, 184, 300, 150, 28, ID_OPENDATA);
 
             RECT rc; GetClientRect(h, &rc);
             int fw = rc.right, fh = rc.bottom;
-            HWND save = mk(L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, fw - 28 - 88, fh - 44, 88, 28, IDOK);
-            HWND cancel = mk(L"BUTTON", L"Cancel", WS_TABSTOP | BS_PUSHBUTTON, fw - 28 - 88 - 8 - 88, fh - 44, 88, 28, IDCANCEL);
+            HWND save = mk(L"BUTTON", i18n::tr(L"Save"), WS_TABSTOP | BS_DEFPUSHBUTTON, fw - 28 - 88, fh - 44, 88, 28, IDOK);
+            HWND cancel = mk(L"BUTTON", i18n::tr(L"Cancel"), WS_TABSTOP | BS_PUSHBUTTON, fw - 28 - 88 - 8 - 88, fh - 44, 88, 28, IDCANCEL);
             (void)save; (void)cancel;
             st->built = true;
             st->page = PAGE_GENERAL;
@@ -800,7 +821,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (id == ID_BROWSE) {
                 std::wstring dir = getText(st->folder);
-                if (ui::folderDialog(h, L"Choose a folder for the local sync target", dir)) {
+                if (ui::folderDialog(h, i18n::tr(L"Choose a folder for the local sync target"), dir)) {
                     if (dir.empty()) dir = L"";
                     SetWindowTextW(st->folder, dir.c_str());
                 }
@@ -835,21 +856,21 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 if (ok) {
                     refreshBackupList(st);
                     InvalidateRect(h, nullptr, FALSE);
-                    MessageBoxW(h, L"Backup created.", L"Backups", MB_OK | MB_ICONINFORMATION);
+                    MessageBoxW(h, i18n::tr(L"Backup created.").c_str(), i18n::tr(L"Backups").c_str(), MB_OK | MB_ICONINFORMATION);
                 } else {
-                    MessageBoxW(h, (L"Could not create the backup.\n\n" + err).c_str(), L"Backups", MB_OK | MB_ICONERROR);
+                    MessageBoxW(h, i18n::trf(L"Could not create the backup.\n\n%s", err.c_str()).c_str(), i18n::tr(L"Backups").c_str(), MB_OK | MB_ICONERROR);
                 }
                 return 0;
             }
             if (id == ID_BACKUPRESTORE || (id == ID_BACKUPLIST && code == LBN_DBLCLK)) {
                 int sel = (int)SendMessageW(st->backupList, LB_GETCURSEL, 0, 0);
                 if (sel < 0 || sel >= (int)st->backupListPaths.size()) {
-                    MessageBoxW(h, L"Choose a backup from the list first.", L"Backups", MB_OK | MB_ICONINFORMATION);
+                    MessageBoxW(h, i18n::tr(L"Choose a backup from the list first.").c_str(), i18n::tr(L"Backups").c_str(), MB_OK | MB_ICONINFORMATION);
                     return 0;
                 }
                 std::wstring path = st->backupListPaths[sel];
-                std::wstring msg = L"Restore \"" + util::baseName(path) + L"\"?\n\nJopXP saves a copy of the current profile in the backups folder first. Notes, notebooks, tags and settings become the same as in the backup. Attachments stored in the backup replace the current attachments.";
-                if (MessageBoxW(h, msg.c_str(), L"Restore backup", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return 0;
+                std::wstring msg = i18n::trf(L"Restore \"%s\"?\n\nJopXP saves a copy of the current profile in the backups folder first. Notes, notebooks, tags and settings become the same as in the backup. Attachments stored in the backup replace the current attachments.", util::baseName(path).c_str());
+                if (MessageBoxW(h, msg.c_str(), i18n::tr(L"Restore backup").c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return 0;
                 std::wstring err;
                 bool ok = false;
                 {
@@ -857,13 +878,13 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     ok = st->app->restoreBackupFrom(path, &err);
                 }
                 if (!ok) {
-                    MessageBoxW(h, (L"Could not restore the backup.\n\n" + err).c_str(), L"Restore backup", MB_OK | MB_ICONERROR);
+                    MessageBoxW(h, i18n::trf(L"Could not restore the backup.\n\n%s", err.c_str()).c_str(), i18n::tr(L"Restore backup").c_str(), MB_OK | MB_ICONERROR);
                     return 0;
                 }
                 st->saved = false;
                 HWND owner = st->app->hwnd;
                 DestroyWindow(h);
-                MessageBoxW(owner, L"Backup restored. JopXP reloaded your notes.", L"Restore backup", MB_OK | MB_ICONINFORMATION);
+                MessageBoxW(owner, i18n::tr(L"Backup restored. JopXP reloaded your notes.").c_str(), i18n::tr(L"Restore backup").c_str(), MB_OK | MB_ICONINFORMATION);
                 return 0;
             }
             if (id == ID_BACKUPOPEN) {
@@ -915,8 +936,8 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 g.FillRectangle(&navBrush, 0, 0, 156, hh);
                 g.DrawLine(&navPen, 156.0f, 0.0f, 156.0f, (float)hh);
                 dTxt(g, L"JopXP", st->fH1, RectF(20, 16, 120, 28), DGC(D_TEXT), 0, false, true);
-                dTxt(g, L"Settings", st->fSmall, RectF(20, 42, 120, 18), DGC(D_MUTED), 0, false, true);
-                const wchar_t* nav[5] = { L"General", L"Synchronisation", L"Appearance", L"Backups", L"About" };
+                dTxt(g, i18n::tr(L"Settings"), st->fSmall, RectF(20, 42, 120, 18), DGC(D_MUTED), 0, false, true);
+                std::wstring nav[5] = { i18n::tr(L"General"), i18n::tr(L"Synchronisation"), i18n::tr(L"Appearance"), i18n::tr(L"Backups"), i18n::tr(L"About") };
                 for (int i = 0; i < 5; ++i) {
                     int ny = 78 + i * 38;
                     bool active = st->page == i;
@@ -927,14 +948,15 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 int x0 = 184, rw = w - x0 - 28;
                 if (st->page == PAGE_GENERAL) {
-                    dTxt(g, L"General", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Choose how JopXP behaves while you write and organise notes.", st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
-                    dTxt(g, L"BEHAVIOUR", st->fTiny, RectF((float)x0, 104, (float)rw, 16), DGC(D_FAINT), 0, false, true);
-                    dTxt(g, L"KEYBOARD SHORTCUTS", st->fTiny, RectF((float)x0, 218, (float)rw, 16), DGC(D_FAINT), 0, false, true);
-                    const wchar_t* lines[8][2] = {
-                        { L"New note", L"Ctrl+N" }, { L"New notebook", L"Ctrl+Shift+N" }, { L"Search notes", L"Ctrl+F" },
-                        { L"Save now", L"Ctrl+S" }, { L"Synchronise now", L"Ctrl+Shift+S" }, { L"Bold / Italic / Link", L"Ctrl+B / Ctrl+I / Ctrl+K" },
-                        { L"Editor, Split, Styled", L"Buttons above the editor" }, { L"Open selected note", L"Enter in the note list" }
+                    dTxt(g, i18n::tr(L"General"), st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"Choose how JopXP behaves while you write and organise notes."), st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
+                    dTxt(g, i18n::tr(L"Language"), st->fBody, RectF((float)x0, 78, 230, 22), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"BEHAVIOUR"), st->fTiny, RectF((float)x0, 122, (float)rw, 16), DGC(D_FAINT), 0, false, true);
+                    dTxt(g, i18n::tr(L"KEYBOARD SHORTCUTS"), st->fTiny, RectF((float)x0, 218, (float)rw, 16), DGC(D_FAINT), 0, false, true);
+                    std::wstring lines[8][2] = {
+                        { i18n::tr(L"New note"), L"Ctrl+N" }, { i18n::tr(L"New notebook"), L"Ctrl+Shift+N" }, { i18n::tr(L"Search notes"), L"Ctrl+F" },
+                        { i18n::tr(L"Save now"), L"Ctrl+S" }, { i18n::tr(L"Synchronise now"), L"Ctrl+Shift+S" }, { i18n::tr(L"Bold / Italic / Link"), L"Ctrl+B / Ctrl+I / Ctrl+K" },
+                        { i18n::tr(L"Editor, Split, Styled"), i18n::tr(L"Buttons above the editor") }, { i18n::tr(L"Open selected note"), i18n::tr(L"Enter in the note list") }
                     };
                     for (int i = 0; i < 8; ++i) {
                         float ly = 244.0f + i * 25.0f;
@@ -942,66 +964,62 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                         dTxt(g, lines[i][1], st->fSmall, RectF((float)x0 + 220, ly, (float)rw - 220, 22), DGC(D_MUTED), 2, false, true);
                     }
                 } else if (st->page == PAGE_SYNC) {
-                    dTxt(g, L"Synchronisation", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Keep notes in step with Joplin's open sync format. Optional end-to-end encryption protects your notes on the target.", st->fSmall, RectF((float)x0, 52, (float)rw, 30), DGC(D_MUTED), 0, true, false, true, 2);
+                    dTxt(g, i18n::tr(L"Synchronisation"), st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"Keep notes in step with Joplin's open sync format. Optional end-to-end encryption protects your notes on the target."), st->fSmall, RectF((float)x0, 52, (float)rw, 30), DGC(D_MUTED), 0, true, false, true, 2);
                     int tg = (int)SendMessageW(st->target, CB_GETCURSEL, 0, 0);
-                    dTxt(g, L"SYNC TARGET", st->fTiny, RectF((float)x0, 86, (float)rw, 16), DGC(D_FAINT), 0, false, true);
+                    dTxt(g, i18n::tr(L"SYNC TARGET"), st->fTiny, RectF((float)x0, 86, (float)rw, 16), DGC(D_FAINT), 0, false, true);
                     std::vector<SyncFieldDef> fields = syncFieldsFor(st, tg);
                     for (size_t i = 0; i < fields.size(); ++i) {
                         SyncFieldPos pos = syncFieldPos(tg, (int)i, x0, rw);
                         dTxt(g, fields[i].label, st->fSmall, RectF((float)pos.x, (float)(pos.y - 15), (float)pos.w, 15), DGC(D_TEXT), 0, false, true);
                     }
                     if (tg == 1) {
-                        dTxt(g, L"Use the folder URL, for example https://example.com/remote.php/dav/files/you/Joplin", st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
+                        dTxt(g, i18n::tr(L"Use the folder URL, for example https://example.com/remote.php/dav/files/you/Joplin"), st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
                     } else if (tg == 2) {
-                        dTxt(g, L"Use a local or network folder. Joplin can sync with the same folder as a file-system target.", st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
+                        dTxt(g, i18n::tr(L"Use a local or network folder. Joplin can sync with the same folder as a file-system target."), st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
                     } else if (tg == 3) {
-                        dTxt(g, L"For example https://joplin.example.com or your Joplin Cloud address", st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
+                        dTxt(g, i18n::tr(L"For example https://joplin.example.com or your Joplin Cloud address"), st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
                     } else if (tg == 4) {
-                        dTxt(g, L"AWS S3, MinIO, Wasabi, Cloudflare R2 and other S3-compatible storage. Leave the endpoint empty for AWS.", st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
+                        dTxt(g, i18n::tr(L"AWS S3, MinIO, Wasabi, Cloudflare R2 and other S3-compatible storage. Leave the endpoint empty for AWS."), st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
                     } else if (tg == 5) {
-                        dTxt(g, L"Create an app in the Dropbox App Console. Paste its App key, App secret and a refresh token for that app.", st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
+                        dTxt(g, i18n::tr(L"Create an app in the Dropbox App Console. Paste its App key, App secret and a refresh token for that app."), st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
                     } else if (tg == 6) {
-                        dTxt(g, L"Use your own Microsoft app registration. Paste its Client ID, optional client secret and a refresh token.", st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
+                        dTxt(g, i18n::tr(L"Use your own Microsoft app registration. Paste its Client ID, optional client secret and a refresh token."), st->fTiny, RectF((float)x0, 126, (float)rw, 26), DGC(D_MUTED), 0, true, false, true, 2);
                     } else {
-                        dTxt(g, L"Sync is off. Pick Joplin Server, WebDAV, a local folder, S3, Dropbox or OneDrive to keep a copy of your notes on another device.", st->fBody, RectF((float)x0, 140, (float)rw, 44), DGC(D_MUTED), 0, false, false, true, 2);
+                        dTxt(g, i18n::tr(L"Sync is off. Pick Joplin Server, WebDAV, a local folder, S3, Dropbox or OneDrive to keep a copy of your notes on another device."), st->fBody, RectF((float)x0, 140, (float)rw, 44), DGC(D_MUTED), 0, false, false, true, 2);
                     }
                     if (tg != 0) {
-                        dTxt(g, L"Automatic sync interval (minutes)", st->fSmall, RectF((float)x0, 302, 220, 18), DGC(D_TEXT), 0, false, true);
-                        dTxt(g, L"Encryption password", st->fSmall, RectF((float)x0, 376, 220, 18), DGC(D_TEXT), 0, false, true);
-                        dTxt(g, L"Joplin sync format version 3. End-to-end encryption protects notes and attachments on the target; the first device creates the master key. Passwords are protected with Windows DPAPI.", st->fTiny, RectF((float)x0, 435, (float)rw, 26), DGC(D_MUTED), 0, false, false, true, 2);
+                        dTxt(g, i18n::tr(L"Automatic sync interval (minutes)"), st->fSmall, RectF((float)x0, 302, 220, 18), DGC(D_TEXT), 0, false, true);
+                        dTxt(g, i18n::tr(L"Encryption password"), st->fSmall, RectF((float)x0, 376, 220, 18), DGC(D_TEXT), 0, false, true);
+                        dTxt(g, i18n::tr(L"Joplin sync format version 3. End-to-end encryption protects notes and attachments on the target; the first device creates the master key. Passwords are protected with Windows DPAPI."), st->fTiny, RectF((float)x0, 435, (float)rw, 26), DGC(D_MUTED), 0, false, false, true, 2);
                     }
                     // Show status line.
                     Store& S = st->app->store;
                     std::wstring last = S.getSetting(L"sync.last", L"");
                     std::wstring status = S.getSetting(L"sync.lastStatus", L"");
                     if (tg != 0) {
-                        std::wstring info = status == L"error" ? L"Last sync failed: " + S.getSetting(L"sync.lastError", L"") : (last.empty() ? L"Not synced yet." : L"Last sync: " + util::formatDateTime(_wtoi64(last.c_str()), true, true));
+                        std::wstring info = status == L"error" ? i18n::trf(L"Last sync failed: %s", S.getSetting(L"sync.lastError", L"").c_str()) : (last.empty() ? i18n::tr(L"Not synced yet.") : i18n::trf(L"Last sync: %s", util::formatDateTime(_wtoi64(last.c_str()), true, true).c_str()));
                         if (info.size() > 100) info = info.substr(0, 97) + L"...";
                         dTxt(g, info, st->fTiny, RectF((float)x0, 466, (float)rw, 16), status == L"error" ? DGC(D_DANGER) : DGC(D_MUTED), 0, true, true);
                     }
                 } else if (st->page == PAGE_APPEARANCE) {
-                    dTxt(g, L"Appearance", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Tune the editor and preview for your screen.", st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
-                    dTxt(g, L"Editor font size (points, 8-24)", st->fBody, RectF((float)x0, 110, 230, 22), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Preview font size (points, 8-20)", st->fBody, RectF((float)x0, 156, 230, 22), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Font changes apply when you click Save. The editor uses Consolas or Courier New; the preview uses Tahoma.", st->fTiny, RectF((float)x0, 376, (float)rw, 32), DGC(D_MUTED), 0, false, false, true, 2);
+                    dTxt(g, i18n::tr(L"Appearance"), st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"Tune the editor and preview for your screen."), st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
+                    dTxt(g, i18n::tr(L"Editor font size (points, 8-24)"), st->fBody, RectF((float)x0, 110, 230, 22), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"Preview font size (points, 8-20)"), st->fBody, RectF((float)x0, 156, 230, 22), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"Font changes apply when you click Save. The editor uses Consolas or Courier New; the preview uses Tahoma."), st->fTiny, RectF((float)x0, 376, (float)rw, 32), DGC(D_MUTED), 0, false, false, true, 2);
                 } else if (st->page == PAGE_BACKUP) {
-                    dTxt(g, L"Backups", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Keep local copies of your profile and restore one when you need it.", st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
-                    dTxt(g, L"Back up every (hours, 1-720)", st->fBody, RectF((float)x0, 144, 230, 22), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Keep the last backups (1-50)", st->fBody, RectF((float)x0, 176, 230, 22), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, L"Choose a backup from the list and click Restore selected. The backup contains notes, notebooks, tags, settings and attachments.", st->fTiny, RectF((float)x0, 438, (float)rw, 30), DGC(D_MUTED), 0, true, false, true, 2);
+                    dTxt(g, i18n::tr(L"Backups"), st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"Keep local copies of your profile and restore one when you need it."), st->fSmall, RectF((float)x0, 54, (float)rw, 20), DGC(D_MUTED), 0, false, true);
+                    dTxt(g, i18n::tr(L"Back up every (hours, 1-720)"), st->fBody, RectF((float)x0, 144, 230, 22), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"Keep the last backups (1-50)"), st->fBody, RectF((float)x0, 176, 230, 22), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::tr(L"Choose a backup from the list and click Restore selected. The backup contains notes, notebooks, tags, settings and attachments."), st->fTiny, RectF((float)x0, 438, (float)rw, 30), DGC(D_MUTED), 0, true, false, true, 2);
                 } else {
-                    dTxt(g, L"About JopXP", st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
-                    dTxt(g, std::wstring(L"Version ") + ui::kAppVersion + L"  -  native notes for Windows XP, Vista and 7", st->fBold, RectF((float)x0, 64, (float)rw, 22), DGC(D_ACCENT_DARK), 0, false, true);
-                    std::wstring about =
-                        L"JopXP is a fast, native note-taking client. It stores notes in a local SQLite database, reads and writes GitHub-flavoured Markdown, and exchanges data with Joplin through JEX, RAW, Markdown, HTML and the Joplin sync format (version 3, plain or end-to-end encrypted).\n\n"
-                        L"Built as a 32-bit Windows program for Windows XP, Vista and 7. It uses the RichEdit control for the editor and preview, so it needs no browser engine.\n\n"
-                        L"Open source parts: SQLite (public domain), md4c (MIT) and the Joplin file formats (AGPL-3.0 project; these format descriptions are independent).\n\n"
-                        L"Joplin is a trademark of its respective owners. JopXP is not affiliated with the Joplin project.";
+                    dTxt(g, i18n::tr(L"About JopXP"), st->fH1, RectF((float)x0, 22, (float)rw, 30), DGC(D_TEXT), 0, false, true);
+                    dTxt(g, i18n::trf(L"Version %s  -  native notes for Windows XP, Vista and 7", ui::kAppVersion), st->fBold, RectF((float)x0, 64, (float)rw, 22), DGC(D_ACCENT_DARK), 0, false, true);
+                    std::wstring about = i18n::tr(L"JopXP is a fast, native note-taking client. It stores notes in a local SQLite database, reads and writes GitHub-flavoured Markdown, and exchanges data with Joplin through JEX, RAW, Markdown, HTML and the Joplin sync format (version 3, plain or end-to-end encrypted).\n\nBuilt as a 32-bit Windows program for Windows XP, Vista and 7. It uses the RichEdit control for the editor and preview, so it needs no browser engine.\n\nOpen source parts: SQLite (public domain), md4c (MIT) and the Joplin file formats (AGPL-3.0 project; these format descriptions are independent).\n\nJoplin is a trademark of its respective owners. JopXP is not affiliated with the Joplin project.");
                     dTxt(g, about, st->fBody, RectF((float)x0, 104, (float)rw, 230), DGC(D_TEXT), 0, false, false, true, 20);
-                    dTxt(g, L"DATA FOLDER", st->fTiny, RectF((float)x0, hh - 190, (float)rw, 16), DGC(D_FAINT), 0, false, true);
+                    dTxt(g, i18n::tr(L"DATA FOLDER"), st->fTiny, RectF((float)x0, hh - 190, (float)rw, 16), DGC(D_FAINT), 0, false, true);
                     dTxt(g, st->app->dataDir, st->fSmall, RectF((float)x0, hh - 170, (float)rw, 20), DGC(D_TEXT), 0, true, true);
                 }
             }
@@ -1077,7 +1095,7 @@ void historyShowRevision(HistoryState* st, int idx) {
     if (idx < 0 || idx >= (int)st->revs.size()) return;
     st->selected = idx;
     const Revision& r = st->revs[idx];
-    std::wstring body = r.body.empty() ? L"*This version has an empty note body.*" : r.body;
+    std::wstring body = r.body.empty() ? i18n::tr(L"*This version has an empty note body.*") : r.body;
     RECT prc = {};
     GetClientRect(st->preview, &prc);
     int maxImageW = std::max(120, (int)prc.right - 24);
@@ -1125,8 +1143,8 @@ LRESULT CALLBACK HistoryProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 SendMessageW(st->preview, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(10, 10));
                 SendMessageW(st->preview, WM_SETFONT, (WPARAM)st->font, TRUE);
             }
-            HWND restore = CreateWindowExW(0, L"BUTTON", L"Restore this version", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, rc.right - 24 - 150, rc.bottom - 46, 150, 28, h, (HMENU)3050, inst, nullptr);
-            HWND close = CreateWindowExW(0, L"BUTTON", L"Close", WS_CHILD | WS_VISIBLE | WS_TABSTOP, rc.right - 24 - 150 - 8 - 86, rc.bottom - 46, 86, 28, h, (HMENU)IDCANCEL, inst, nullptr);
+            HWND restore = CreateWindowExW(0, L"BUTTON", i18n::tr(L"Restore this version").c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, rc.right - 24 - 150, rc.bottom - 46, 150, 28, h, (HMENU)3050, inst, nullptr);
+            HWND close = CreateWindowExW(0, L"BUTTON", i18n::tr(L"Close").c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP, rc.right - 24 - 150 - 8 - 86, rc.bottom - 46, 86, 28, h, (HMENU)IDCANCEL, inst, nullptr);
             SendMessageW(restore, WM_SETFONT, (WPARAM)st->font, TRUE);
             SendMessageW(close, WM_SETFONT, (WPARAM)st->font, TRUE);
             SendMessageW(st->list, WM_SETFONT, (WPARAM)st->font, TRUE);
@@ -1152,12 +1170,12 @@ LRESULT CALLBACK HistoryProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (id == 3050) {
                 int sel = st->selected >= 0 ? st->selected : (int)SendMessageW(st->list, LB_GETCURSEL, 0, 0);
                 if (sel < 0 || sel >= (int)st->revs.size()) return 0;
-                if (MessageBoxW(h, L"Restore this version?\n\nThe current text is first saved as a new history version, so you can go back.", L"Restore version", MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+                if (MessageBoxW(h, i18n::tr(L"Restore this version?\n\nThe current text is first saved as a new history version, so you can go back.").c_str(), i18n::tr(L"Restore version").c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
                 if (st->app->store.restoreRevision(st->revs[sel].id)) {
                     st->restored = true;
                     DestroyWindow(h);
                 } else {
-                    MessageBoxW(h, L"Could not restore this version.", L"Restore version", MB_OK | MB_ICONERROR);
+                    MessageBoxW(h, i18n::tr(L"Could not restore this version.").c_str(), i18n::tr(L"Restore version").c_str(), MB_OK | MB_ICONERROR);
                 }
                 return 0;
             }
@@ -1186,7 +1204,7 @@ LRESULT CALLBACK HistoryProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             dTxt(g, util::formatDateTime(r.created, true, true), sel ? st->fSmallBold : st->fSmall, RectF(rr.X + 12.0f, rr.Y + 8.0f, rr.Width - 24.0f, 20.0f), sel ? DGC(D_ACCENT_DARK) : DGC(D_TEXT), 0, true, true);
             std::wstring title = util::trim(r.title);
             if (title.empty()) title = md::defaultTitle(r.body);
-            if (title.empty()) title = L"(Untitled)";
+            if (title.empty()) title = i18n::tr(L"(Untitled)");
             dTxt(g, title, st->fSmall, RectF(rr.X + 12.0f, rr.Y + 29.0f, rr.Width - 24.0f, 20.0f), sel ? DGC(RGB(71, 93, 122)) : DGC(D_MUTED), 0, true, true);
             return TRUE;
         }
@@ -1216,11 +1234,11 @@ LRESULT CALLBACK HistoryProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 g.SetSmoothingMode(SmoothingModeAntiAlias);
                 g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
                 g.Clear(DGC(D_BG));
-                dTxt(g, L"Note history", st->fH1, RectF(24, 14, (float)w - 48, 28), DGC(D_TEXT), 0, false, true);
-                dTxt(g, st->noteTitle.empty() ? L"(Untitled)" : st->noteTitle, st->fSmall, RectF(24, 44, (float)w - 48, 20), DGC(D_MUTED), 0, true, true);
-                dTxt(g, L"CHOOSE A VERSION", st->fTiny, RectF(24, 68, 250, 14), DGC(D_FAINT), 0, false, true);
-                dTxt(g, L"PREVIEW", st->fTiny, RectF(300, 68, 250, 14), DGC(D_FAINT), 0, false, true);
-                dTxt(g, L"JopXP keeps up to 50 earlier versions per note. Restoring a version saves the current text first.", st->fTiny, RectF(24, (float)hh - 40.0f, 480, 28), DGC(D_MUTED), 0, true, true);
+                dTxt(g, i18n::tr(L"Note history"), st->fH1, RectF(24, 14, (float)w - 48, 28), DGC(D_TEXT), 0, false, true);
+                dTxt(g, st->noteTitle.empty() ? i18n::tr(L"(Untitled)") : st->noteTitle, st->fSmall, RectF(24, 44, (float)w - 48, 20), DGC(D_MUTED), 0, true, true);
+                dTxt(g, i18n::tr(L"CHOOSE A VERSION"), st->fTiny, RectF(24, 68, 250, 14), DGC(D_FAINT), 0, false, true);
+                dTxt(g, i18n::tr(L"PREVIEW"), st->fTiny, RectF(300, 68, 250, 14), DGC(D_FAINT), 0, false, true);
+                dTxt(g, i18n::tr(L"JopXP keeps up to 50 earlier versions per note. Restoring a version saves the current text first."), st->fTiny, RectF(24, (float)hh - 40.0f, 480, 28), DGC(D_MUTED), 0, true, true);
             }
             BitBlt(dc, 0, 0, w, hh, mem, 0, 0, SRCCOPY);
             SelectObject(mem, old);
@@ -1250,7 +1268,7 @@ LRESULT CALLBACK HistoryProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 // ============================================================================
 
 std::wstring fmtLocalMs(int64_t ms) {
-    if (ms <= 0) return L"(not set)";
+    if (ms <= 0) return i18n::tr(L"(not set)");
     time_t t = (time_t)(ms / 1000);
     struct tm* lt = localtime(&t);
     if (!lt) return L"";
@@ -1329,22 +1347,23 @@ LRESULT CALLBACK PropsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             st->bg = CreateSolidBrush(D_BG);
             Note n = st->app->store.note(st->noteId);
             const int x = 18, lw = 470;
-            mkCtl(h, L"STATIC", L"Note ID", 0, x, 14, 200, 18, 0, st->font);
+            mkCtl(h, L"STATIC", i18n::tr(L"Note ID").c_str(), 0, x, 14, 200, 18, 0, st->font);
             st->editId = mkCtl(h, L"EDIT", n.id.c_str(), ES_READONLY | ES_AUTOHSCROLL | WS_BORDER, x, 34, lw, 24, 3301, st->font);
-            std::wstring created = L"Created: " + fmtLocalMs(n.created) + L"      Updated: " + fmtLocalMs(n.updated);
+            std::wstring created = i18n::trf(L"Created: %s      Updated: %s", fmtLocalMs(n.created).c_str(), fmtLocalMs(n.updated).c_str());
             mkCtl(h, L"STATIC", created.c_str(), 0, x, 68, lw, 18, 0, st->font);
-            std::wstring ucreated = L"User created: " + fmtLocalMs(n.userCreated) + L"      User updated: " + fmtLocalMs(n.userUpdated);
+            std::wstring ucreated = i18n::trf(L"User created: %s      User updated: %s", fmtLocalMs(n.userCreated).c_str(), fmtLocalMs(n.userUpdated).c_str());
             mkCtl(h, L"STATIC", ucreated.c_str(), 0, x, 88, lw, 18, 0, st->font);
             std::wstring lang = n.markupLanguage == 1 ? L"Markdown" : (n.markupLanguage == 2 ? L"HTML" : util::format(L"%d", n.markupLanguage));
-            mkCtl(h, L"STATIC", (L"Markup language: " + lang + L"      Deleted: " + (n.deletedTime > 0 ? L"yes" : L"no")).c_str(), 0, x, 108, lw, 18, 0, st->font);
-            mkCtl(h, L"STATIC", L"Source", 0, x, 136, 200, 18, 0, st->font);
+            std::wstring deletedText = n.deletedTime > 0 ? i18n::tr(L"yes") : i18n::tr(L"no");
+            mkCtl(h, L"STATIC", i18n::trf(L"Markup language: %s      Deleted: %s", lang.c_str(), deletedText.c_str()).c_str(), 0, x, 108, lw, 18, 0, st->font);
+            mkCtl(h, L"STATIC", i18n::tr(L"Source").c_str(), 0, x, 136, 200, 18, 0, st->font);
             st->editSource = mkCtl(h, L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER, x, 156, lw, 24, 3302, st->font);
-            st->chkTodo = mkCtl(h, L"BUTTON", L"To-do note", BS_AUTOCHECKBOX | WS_TABSTOP, x, 194, 200, 22, 3303, st->font);
-            mkCtl(h, L"STATIC", L"Due date (YYYY-MM-DD HH:MM, local time; leave empty for none)", 0, x, 224, lw, 18, 0, st->font);
+            st->chkTodo = mkCtl(h, L"BUTTON", i18n::tr(L"To-do note").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, x, 194, 200, 22, 3303, st->font);
+            mkCtl(h, L"STATIC", i18n::tr(L"Due date (YYYY-MM-DD HH:MM, local time; leave empty for none)").c_str(), 0, x, 224, lw, 18, 0, st->font);
             st->editDue = mkCtl(h, L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER, x, 244, 220, 24, 3304, st->font);
-            st->chkDone = mkCtl(h, L"BUTTON", L"To-do completed", BS_AUTOCHECKBOX | WS_TABSTOP, x, 280, 200, 22, 3305, st->font);
-            HWND ok = mkCtl(h, L"BUTTON", L"OK", BS_DEFPUSHBUTTON | WS_TABSTOP, lw - 84 + x - 4, 326, 88, 26, IDOK, st->font);
-            mkCtl(h, L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, lw - 84 + x - 4 - 96, 326, 88, 26, IDCANCEL, st->font);
+            st->chkDone = mkCtl(h, L"BUTTON", i18n::tr(L"To-do completed").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, x, 280, 200, 22, 3305, st->font);
+            HWND ok = mkCtl(h, L"BUTTON", i18n::tr(L"OK").c_str(), BS_DEFPUSHBUTTON | WS_TABSTOP, lw - 84 + x - 4, 326, 88, 26, IDOK, st->font);
+            mkCtl(h, L"BUTTON", i18n::tr(L"Cancel").c_str(), BS_PUSHBUTTON | WS_TABSTOP, lw - 84 + x - 4 - 96, 326, 88, 26, IDCANCEL, st->font);
             propsFill(st);
             SetFocus(ok);
             return 0;
@@ -1357,7 +1376,7 @@ LRESULT CALLBACK PropsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 int64_t due = 0;
                 std::wstring dueText = util::trim(getText(st->editDue));
                 if (!parseLocalDue(dueText, due)) {
-                    MessageBoxW(h, L"The due date format is not valid. Use YYYY-MM-DD HH:MM, for example 2026-12-31 09:00.", L"Note properties", MB_OK | MB_ICONINFORMATION);
+                    MessageBoxW(h, i18n::tr(L"The due date format is not valid. Use YYYY-MM-DD HH:MM, for example 2026-12-31 09:00.").c_str(), i18n::tr(L"Note properties").c_str(), MB_OK | MB_ICONINFORMATION);
                     SetFocus(st->editDue);
                     return 0;
                 }
@@ -1435,7 +1454,7 @@ void conflictsShow(ConflictsState* st) {
     RECT prc = {};
     GetClientRect(st->preview, &prc);
     int maxImageW = std::max(120, (int)prc.right - 24);
-    std::wstring body = n.body.empty() ? L"*This note is empty.*" : n.body;
+    std::wstring body = n.body.empty() ? i18n::tr(L"*This note is empty.*") : n.body;
     std::wstring rtf = md::renderRtf(body, st->app->previewFontSize,
         [st](const std::wstring& src, int maxW) { return ui::rtfImageForUrl(st->app->store, src, maxW); }, maxImageW);
     loadRtfPreview(st->preview, rtf);
@@ -1458,7 +1477,7 @@ void conflictsReload(ConflictsState* st) {
     SendMessageW(st->list, LB_RESETCONTENT, 0, 0);
     for (const auto& n : st->items) {
         std::wstring t = util::trim(n.title);
-        if (t.empty()) t = L"(Untitled)";
+        if (t.empty()) t = i18n::tr(L"(Untitled)");
         SendMessageW(st->list, LB_ADDSTRING, 0, (LPARAM)t.c_str());
     }
     if (!st->items.empty()) SendMessageW(st->list, LB_SETCURSEL, 0, 0);
@@ -1476,10 +1495,10 @@ bool conflictsUseVersion(ConflictsState* st) {
         if (util::lower(util::trim(o.title)) == base) { target = o; break; }
     }
     if (target.id.empty()) {
-        MessageBoxW(st->hwnd, L"No matching original note was found. Only the conflict copy exists.", L"Resolve conflict", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(st->hwnd, i18n::tr(L"No matching original note was found. Only the conflict copy exists.").c_str(), i18n::tr(L"Resolve conflict").c_str(), MB_OK | MB_ICONINFORMATION);
         return false;
     }
-    if (MessageBoxW(st->hwnd, L"Replace the original note with this conflict version?\n\nThe conflict copy is then deleted.", L"Use this version", MB_YESNO | MB_ICONQUESTION) != IDYES) return false;
+    if (MessageBoxW(st->hwnd, i18n::tr(L"Replace the original note with this conflict version?\n\nThe conflict copy is then deleted.").c_str(), i18n::tr(L"Use this version").c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) return false;
     std::wstring newTitle = util::trim(target.title);
     std::wstring stripped = stripConflictPrefix(conflict.title);
     if (newTitle.empty()) newTitle = stripped;
@@ -1489,7 +1508,7 @@ bool conflictsUseVersion(ConflictsState* st) {
     target.todoDue = conflict.todoDue;
     target.todoCompleted = conflict.todoCompleted;
     if (!st->app->store.updateNote(target, true)) {
-        MessageBoxW(st->hwnd, L"Could not update the original note.", L"Resolve conflict", MB_OK | MB_ICONERROR);
+        MessageBoxW(st->hwnd, i18n::tr(L"Could not update the original note.").c_str(), i18n::tr(L"Resolve conflict").c_str(), MB_OK | MB_ICONERROR);
         return false;
     }
     st->app->store.deleteNotePermanently(conflict.id);
@@ -1501,8 +1520,8 @@ bool conflictsUseVersion(ConflictsState* st) {
 bool conflictsDeleteCopy(ConflictsState* st) {
     if (st->selected < 0 || st->selected >= (int)st->items.size()) return false;
     Note conflict = st->items[st->selected];
-    std::wstring msg = L"Delete this conflict copy permanently?\n\n" + util::trim(conflict.title) + L"\n\nThe other version of the note is not changed.";
-    if (MessageBoxW(st->hwnd, msg.c_str(), L"Delete conflict copy", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return false;
+    std::wstring msg = i18n::trf(L"Delete this conflict copy permanently?\n\n%s\n\nThe other version of the note is not changed.", util::trim(conflict.title).c_str());
+    if (MessageBoxW(st->hwnd, msg.c_str(), i18n::tr(L"Delete conflict copy").c_str(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return false;
     st->app->store.deleteNotePermanently(conflict.id);
     st->changed = true;
     conflictsReload(st);
@@ -1533,9 +1552,9 @@ LRESULT CALLBACK ConflictsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 SendMessageW(st->preview, EM_SETBKGNDCOLOR, 0, (LPARAM)D_WHITE);
                 SendMessageW(st->preview, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(10, 10));
             }
-            st->useBtn = mkCtl(h, L"BUTTON", L"Use this version", BS_PUSHBUTTON | WS_TABSTOP, 16, hh - 46, 132, 28, 3260, st->font);
-            mkCtl(h, L"BUTTON", L"Delete conflict copy", BS_PUSHBUTTON | WS_TABSTOP, 156, hh - 46, 156, 28, 3261, st->font);
-            mkCtl(h, L"BUTTON", L"Close", BS_PUSHBUTTON | WS_TABSTOP, w - 16 - 88, hh - 46, 88, 28, IDCANCEL, st->font);
+            st->useBtn = mkCtl(h, L"BUTTON", i18n::tr(L"Use this version").c_str(), BS_PUSHBUTTON | WS_TABSTOP, 16, hh - 46, 132, 28, 3260, st->font);
+            mkCtl(h, L"BUTTON", i18n::tr(L"Delete conflict copy").c_str(), BS_PUSHBUTTON | WS_TABSTOP, 156, hh - 46, 156, 28, 3261, st->font);
+            mkCtl(h, L"BUTTON", i18n::tr(L"Close").c_str(), BS_PUSHBUTTON | WS_TABSTOP, w - 16 - 88, hh - 46, 88, 28, IDCANCEL, st->font);
             conflictsReload(st);
             return 0;
         }
@@ -1597,7 +1616,7 @@ bool audioStop(AudioRecState* st, bool save) {
             else {
                 wchar_t msg[256] = {};
                 if (!mciGetErrorStringW(e, msg, 255)) _snwprintf(msg, 255, L"MCI error %u", (unsigned)e);
-                st->err = std::wstring(L"Could not save the recording: ") + msg;
+                st->err = i18n::trf(L"Could not save the recording: %s", msg);
             }
         }
         mciSendStringW(L"close jopxpRec", nullptr, 0, nullptr);
@@ -1614,10 +1633,7 @@ bool audioStop(AudioRecState* st, bool save) {
 void audioUpdateLabel(AudioRecState* st) {
     if (!st->label) return;
     DWORD secs = (GetTickCount() - st->startTick) / 1000;
-    wchar_t b[80];
-    _snwprintf(b, 79, L"Recording... %u:%02u", (unsigned)(secs / 60), (unsigned)(secs % 60));
-    b[79] = 0;
-    SetWindowTextW(st->label, b);
+    SetWindowTextW(st->label, i18n::trf(L"Recording... %u:%02u", (unsigned)(secs / 60), (unsigned)(secs % 60)).c_str());
 }
 
 LRESULT CALLBACK AudioRecProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -1647,15 +1663,15 @@ LRESULT CALLBACK AudioRecProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (e != 0) {
                 wchar_t msg[256] = {};
                 if (!mciGetErrorStringW(e, msg, 255)) _snwprintf(msg, 255, L"MCI error %u", (unsigned)e);
-                st->err = std::wstring(L"Could not start recording. Check that a microphone or recording device is available.\n\n") + msg;
+                st->err = i18n::trf(L"Could not start recording. Check that a microphone or recording device is available.\n\n%s", msg);
                 if (st->opened) { mciSendStringW(L"close jopxpRec", nullptr, 0, nullptr); st->opened = false; }
                 return -1;
             }
             st->startTick = GetTickCount();
-            st->label = mkCtl(h, L"STATIC", L"Recording... 0:00", 0, 20, 20, 320, 22, 0, st->font);
-            mkCtl(h, L"STATIC", L"Speak into the microphone, then press Stop and attach.", 0, 20, 46, 320, 20, 0, st->font);
-            HWND ok = mkCtl(h, L"BUTTON", L"Stop and attach", BS_DEFPUSHBUTTON | WS_TABSTOP, 20, 82, 132, 28, IDOK, st->font);
-            mkCtl(h, L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, 160, 82, 88, 28, IDCANCEL, st->font);
+            st->label = mkCtl(h, L"STATIC", i18n::trf(L"Recording... %u:%02u", 0u, 0u).c_str(), 0, 20, 20, 320, 22, 0, st->font);
+            mkCtl(h, L"STATIC", i18n::tr(L"Speak into the microphone, then press Stop and attach.").c_str(), 0, 20, 46, 320, 20, 0, st->font);
+            HWND ok = mkCtl(h, L"BUTTON", i18n::tr(L"Stop and attach").c_str(), BS_DEFPUSHBUTTON | WS_TABSTOP, 20, 82, 132, 28, IDOK, st->font);
+            mkCtl(h, L"BUTTON", i18n::tr(L"Cancel").c_str(), BS_PUSHBUTTON | WS_TABSTOP, 160, 82, 88, 28, IDCANCEL, st->font);
             SetTimer(h, 1, 400, nullptr);
             SetFocus(ok);
             return 0;
@@ -1736,7 +1752,7 @@ bool showSettingsDialog(JopApp* app, bool syncPage, bool* syncRequested, int pag
     DWORD ex = WS_EX_DLGMODALFRAME | WS_EX_APPWINDOW;
     RECT rc = { 0, 0, 680, 530 };
     AdjustWindowRectEx(&rc, style, FALSE, ex);
-    HWND dlg = CreateWindowExW(ex, L"JopXPSettings", L"Settings - JopXP", style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, app->hwnd, nullptr, GetModuleHandleW(nullptr), &st);
+    HWND dlg = CreateWindowExW(ex, L"JopXPSettings", i18n::tr(L"Settings - JopXP").c_str(), style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, app->hwnd, nullptr, GetModuleHandleW(nullptr), &st);
     if (!dlg) return false;
     st.page = page >= 0 ? page : (syncPage ? PAGE_SYNC : PAGE_GENERAL);
     if (st.built) { settingsLayoutPage(&st); InvalidateRect(dlg, nullptr, FALSE); }
@@ -1754,18 +1770,18 @@ bool showHistoryDialog(JopApp* app, const std::wstring& noteId) {
     if (n.id.empty()) return false;
     auto revs = app->store.revisions(noteId);
     if (revs.empty()) {
-        MessageBoxW(app->hwnd, L"No earlier versions yet.\n\nJopXP saves a version when you change a note and keeps up to 50 per note. Edit this note once, then open Note history again.", L"Note history", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(app->hwnd, i18n::tr(L"No earlier versions yet.\n\nJopXP saves a version when you change a note and keeps up to 50 per note. Edit this note once, then open Note history again.").c_str(), i18n::tr(L"Note history").c_str(), MB_OK | MB_ICONINFORMATION);
         return false;
     }
     HistoryState st;
     st.app = app;
-    st.noteTitle = util::trim(n.title).empty() ? L"(Untitled)" : util::trim(n.title);
+    st.noteTitle = util::trim(n.title).empty() ? i18n::tr(L"(Untitled)") : util::trim(n.title);
     st.revs.swap(revs); // Avoid querying the same revision list again in WM_CREATE.
     DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
     DWORD ex = WS_EX_DLGMODALFRAME | WS_EX_APPWINDOW;
     RECT rc = { 0, 0, 840, 560 };
     AdjustWindowRectEx(&rc, style, FALSE, ex);
-    std::wstring title = L"Note history - " + st.noteTitle;
+    std::wstring title = i18n::trf(L"Note history - %s", st.noteTitle.c_str());
     HWND dlg = CreateWindowExW(ex, L"JopXPHistory", title.c_str(), style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, app->hwnd, nullptr, GetModuleHandleW(nullptr), &st);
     if (!dlg) return false;
     ui::centerWindow(dlg, app->hwnd, rc.right - rc.left, rc.bottom - rc.top);
@@ -1786,7 +1802,7 @@ bool showNotePropertiesDialog(JopApp* app, const std::wstring& noteId) {
     DWORD ex = WS_EX_DLGMODALFRAME | WS_EX_APPWINDOW;
     RECT rc = { 0, 0, 506, 366 };
     AdjustWindowRectEx(&rc, style, FALSE, ex);
-    HWND dlg = CreateWindowExW(ex, L"JopXPNoteProps", L"Note properties", style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, app->hwnd, nullptr, GetModuleHandleW(nullptr), &st);
+    HWND dlg = CreateWindowExW(ex, L"JopXPNoteProps", i18n::tr(L"Note properties").c_str(), style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, app->hwnd, nullptr, GetModuleHandleW(nullptr), &st);
     if (!dlg) return false;
     ui::centerWindow(dlg, app->hwnd, rc.right - rc.left, rc.bottom - rc.top);
     runModal(dlg, app->hwnd);
@@ -1803,7 +1819,7 @@ bool showConflictsDialog(JopApp* app) {
     DWORD ex = WS_EX_DLGMODALFRAME | WS_EX_APPWINDOW;
     RECT rc = { 0, 0, 860, 560 };
     AdjustWindowRectEx(&rc, style, FALSE, ex);
-    HWND dlg = CreateWindowExW(ex, L"JopXPConflicts", L"Resolve conflicts - JopXP", style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, app->hwnd, nullptr, GetModuleHandleW(nullptr), &st);
+    HWND dlg = CreateWindowExW(ex, L"JopXPConflicts", i18n::tr(L"Resolve conflicts - JopXP").c_str(), style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, app->hwnd, nullptr, GetModuleHandleW(nullptr), &st);
     if (!dlg) return false;
     ui::centerWindow(dlg, app->hwnd, rc.right - rc.left, rc.bottom - rc.top);
     runModal(dlg, app->hwnd);
@@ -1818,7 +1834,7 @@ bool showAudioRecorder(HWND owner, std::wstring& wavPath, std::wstring& err) {
     DWORD ex = WS_EX_DLGMODALFRAME | WS_EX_APPWINDOW;
     RECT rc = { 0, 0, 372, 128 };
     AdjustWindowRectEx(&rc, style, FALSE, ex);
-    HWND dlg = CreateWindowExW(ex, L"JopXPAudioRec", L"Record audio note", style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, owner, nullptr, GetModuleHandleW(nullptr), &st);
+    HWND dlg = CreateWindowExW(ex, L"JopXPAudioRec", i18n::tr(L"Record audio note").c_str(), style, 0, 0, rc.right - rc.left, rc.bottom - rc.top, owner, nullptr, GetModuleHandleW(nullptr), &st);
     if (!dlg) { err = st.err; return false; }
     ui::centerWindow(dlg, owner ? owner : GetDesktopWindow(), rc.right - rc.left, rc.bottom - rc.top);
     runModal(dlg, owner);

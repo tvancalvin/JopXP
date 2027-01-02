@@ -23,7 +23,7 @@ def run(cmd, cwd=ROOT, timeout=240):
 
 def build():
     for src, obj in [('src/platform/win32/printpdf.cpp', 'printpdf.o'), ('src/core/markdown.cpp', 'markdown.o'),
-                     ('src/core/util.cpp', 'util.o'), ('src/platform/win32/util_win32.cpp', 'util_win32.o'),
+                     ('src/core/util.cpp', 'util.o'), ('src/core/i18n.cpp', 'i18n.o'), ('src/platform/win32/util_win32.cpp', 'util_win32.o'),
                      ('third_party/md4c/md4c.c', 'md4c.o'),
                      ('third_party/md4c/md4c-html.c', 'md4c-html.o'), ('third_party/md4c/entity.c', 'entity.o')]:
         if src.endswith('.c'):
@@ -34,7 +34,7 @@ def build():
             print(log)
             raise SystemExit('compile failed: ' + src)
     rc, log = run(['i686-w64-mingw32-g++', 'tests/test_printpdf_win.cpp',
-                   OBJ / 'printpdf.o', OBJ / 'markdown.o', OBJ / 'util.o', OBJ / 'util_win32.o',
+                   OBJ / 'printpdf.o', OBJ / 'markdown.o', OBJ / 'util.o', OBJ / 'util_win32.o', OBJ / 'i18n.o',
                    OBJ / 'md4c.o', OBJ / 'md4c-html.o', OBJ / 'entity.o',
                    '-o', EXE, '-lgdiplus', '-lole32', '-luuid', '-lcomdlg32', '-lgdi32',
                    '-luser32', '-lcrypt32', '-ladvapi32', '-lshell32',

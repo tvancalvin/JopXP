@@ -1,5 +1,6 @@
 // JopXP - main window, custom drawing and editor logic
 #include "ui.h"
+#include "core/i18n.h"
 #include "core/markdown.h"
 #include "platform/printpdf.h"
 #include <windows.h>
@@ -34,6 +35,10 @@ struct WaitCursor {
 inline COLORREF CREF(int r, int g, int b) { return RGB(r, g, b); }
 inline Color GC(COLORREF c, int a = 255) { return Color((BYTE)a, GetRValue(c), GetGValue(c), GetBValue(c)); }
 
+std::wstring filterPair(const std::wstring& label, const wchar_t* pattern) {
+    return label + std::wstring(1, L'\0') + pattern + L'\0';
+}
+
 bool g_darkMode = false;
 bool g_girlMode = false;
 #define CL_WHITE (g_darkMode ? CREF(27, 29, 34) : (g_girlMode ? CREF(255, 238, 246) : CREF(255, 255, 255)))
@@ -59,20 +64,33 @@ bool g_girlMode = false;
 #define CL_SELECT_TEXT (g_darkMode ? CREF(219, 234, 254) : (g_girlMode ? CREF(85, 32, 118) : CREF(20, 51, 95)))
 
 struct DfColorOption {
-    const wchar_t* name;
     COLORREF rgb;
 };
 static const DfColorOption kDfColors[] = {
-    { L"Theme default", RGB(0, 0, 0) },
-    { L"Soft gray", RGB(232, 235, 239) },
-    { L"Warm paper", RGB(244, 236, 220) },
-    { L"Sage green", RGB(226, 236, 226) },
-    { L"Sky blue", RGB(223, 235, 246) },
-    { L"Lavender", RGB(235, 231, 245) },
-    { L"Soft rose", RGB(246, 233, 235) },
-    { L"Dark slate", RGB(45, 49, 56) }
+    { RGB(0, 0, 0) },
+    { RGB(232, 235, 239) },
+    { RGB(244, 236, 220) },
+    { RGB(226, 236, 226) },
+    { RGB(223, 235, 246) },
+    { RGB(235, 231, 245) },
+    { RGB(246, 233, 235) },
+    { RGB(45, 49, 56) }
 };
 const int kDfColorCount = (int)(sizeof(kDfColors) / sizeof(kDfColors[0]));
+
+std::wstring dfColorName(int i) {
+    switch (i) {
+        case 0: return i18n::tr(L"Theme default");
+        case 1: return i18n::tr(L"Soft gray");
+        case 2: return i18n::tr(L"Warm paper");
+        case 3: return i18n::tr(L"Sage green");
+        case 4: return i18n::tr(L"Sky blue");
+        case 5: return i18n::tr(L"Lavender");
+        case 6: return i18n::tr(L"Soft rose");
+        case 7: return i18n::tr(L"Dark slate");
+    }
+    return L"";
+}
 
 const int FMT_BTN = 28;
 const int FMT_GAP = 1;
@@ -542,7 +560,7 @@ LRESULT CALLBACK TitleSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_PAINT) {
         LRESULT r = CallWindowProcW(g_origTitleProc, h, msg, wp, lp);
-        drawEditPlaceholder(h, L"Untitled");
+        drawEditPlaceholder(h, i18n::tr(L"Untitled").c_str());
         return r;
     }
     return CallWindowProcW(g_origTitleProc, h, msg, wp, lp);
@@ -566,7 +584,7 @@ LRESULT CALLBACK SearchSubclass(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_PAINT) {
         LRESULT r = CallWindowProcW(g_origSearchProc, h, msg, wp, lp);
-        drawEditPlaceholder(h, L"Search notes... (Ctrl+F)");
+        drawEditPlaceholder(h, i18n::tr(L"Search notes... (Ctrl+F)").c_str());
         return r;
     }
     return CallWindowProcW(g_origSearchProc, h, msg, wp, lp);
@@ -1019,9 +1037,10 @@ bool JopApp::init(HINSTANCE inst, const std::wstring& dir, std::wstring* err) {
     store.checkAppVersion(ui::kAppVersion);
     store.seedIfEmpty();
     loadSettings();
-    if (!registerClasses()) { if (err) *err = L"Cannot register window classes."; return false; }
+    loadLanguage();
+    if (!registerClasses()) { if (err) *err = i18n::tr(L"Cannot register window classes."); return false; }
     createWindows();
-    if (!hwnd) { if (err) *err = L"Cannot create the main window."; return false; }
+    if (!hwnd) { if (err) *err = i18n::tr(L"Cannot create the main window."); return false; }
     loadFonts();
     applyFonts();
     setSyncStatusFromStore();
@@ -1112,6 +1131,34 @@ void JopApp::loadSettings() {
     if (distractionFreeColor < 0 || distractionFreeColor >= kDfColorCount) distractionFreeColor = 1;
 }
 
+void JopApp::loadLanguage() {
+    std::wstring dir = util::joinPath(util::exeDir(), L"lang");
+    std::wstring err;
+    if (!i18n::loadLanguage(dir, store.getSetting(L"ui.language", L"en"), &err)) {
+        util::logLine(L"Could not load language files: " + err);
+    }
+}
+
+void JopApp::applyLanguage() {
+    if (titleEdit) SendMessageW(titleEdit, EM_SETCUEBANNER, TRUE, (LPARAM)i18n::tr(L"Untitled").c_str());
+    if (searchEdit) SendMessageW(searchEdit, EM_SETCUEBANNER, TRUE, (LPARAM)i18n::tr(L"Search notes... (Ctrl+F)").c_str());
+    HMENU newMenu = buildMainMenu();
+    if (newMenu) {
+        HMENU oldMenu = GetMenu(hwnd);
+        SetMenu(hwnd, newMenu);
+        if (oldMenu && oldMenu != newMenu) DestroyMenu(oldMenu);
+        DrawMenuBar(hwnd);
+    }
+    setSyncStatusFromStore();
+    updateWindowTitle();
+    refreshAll(true, false);
+    if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
+    if (noteList) InvalidateRect(noteList, nullptr, FALSE);
+    if (titleEdit) InvalidateRect(titleEdit, nullptr, TRUE);
+    if (searchEdit) InvalidateRect(searchEdit, nullptr, TRUE);
+    InvalidateRect(hwnd, nullptr, TRUE);
+}
+
 void JopApp::createWindows() {
     richEditClass.clear();
     if (LoadLibraryW(L"Msftedit.dll")) richEditClass = L"RICHEDIT50W";
@@ -1159,13 +1206,13 @@ void JopApp::createWindows() {
     titleEdit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_TABSTOP | ES_LEFT | ES_AUTOHSCROLL,
                                 0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_TITLE, hInst, nullptr);
     SetPropW(titleEdit, L"jopxp.app", this);
-    SendMessageW(titleEdit, EM_SETCUEBANNER, TRUE, (LPARAM)L"Untitled");
+    SendMessageW(titleEdit, EM_SETCUEBANNER, TRUE, (LPARAM)i18n::tr(L"Untitled").c_str());
     g_origTitleProc = (WNDPROC)SetWindowLongPtrW(titleEdit, GWLP_WNDPROC, (LONG_PTR)TitleSubclass);
 
     searchEdit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | ES_LEFT | ES_AUTOHSCROLL,
                                  0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_SEARCH, hInst, nullptr);
     SetPropW(searchEdit, L"jopxp.app", this);
-    SendMessageW(searchEdit, EM_SETCUEBANNER, TRUE, (LPARAM)L"Search notes... (Ctrl+F)");
+    SendMessageW(searchEdit, EM_SETCUEBANNER, TRUE, (LPARAM)i18n::tr(L"Search notes... (Ctrl+F)").c_str());
     g_origSearchProc = (WNDPROC)SetWindowLongPtrW(searchEdit, GWLP_WNDPROC, (LONG_PTR)SearchSubclass);
 
     DWORD editStyle = WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPSIBLINGS | ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL | ES_WANTRETURN | ES_LEFT;
@@ -1304,9 +1351,9 @@ void JopApp::zoomView(int step) {
     if (lineNumbers) InvalidateRect(lineNumbers, nullptr, FALSE);
     InvalidateRect(hwnd, nullptr, FALSE);
     std::wstring msg;
-    if (layoutMode == 2) msg = util::format(L"Styled zoom: %d pt", editorFontSize);
-    else if (layoutMode == 0) msg = util::format(L"Editor zoom: %d pt", editorFontSize);
-    else msg = util::format(L"Split zoom: editor %d pt, preview %d pt", editorFontSize, previewFontSize);
+    if (layoutMode == 2) msg = i18n::trf(L"Styled zoom: %d pt", editorFontSize);
+    else if (layoutMode == 0) msg = i18n::trf(L"Editor zoom: %d pt", editorFontSize);
+    else msg = i18n::trf(L"Split zoom: editor %d pt, preview %d pt", editorFontSize, previewFontSize);
     showToast(msg, 1400);
 }
 
@@ -1385,7 +1432,7 @@ void JopApp::toggleLineNumbers() {
     layoutChildren();
     if (lineNumbers) InvalidateRect(lineNumbers, nullptr, FALSE);
     InvalidateRect(hwnd, nullptr, FALSE);
-    showToast(showLineNumbers ? L"Line numbers are on." : L"Line numbers are off.", 1600);
+    showToast(showLineNumbers ? i18n::tr(L"Line numbers are on.") : i18n::tr(L"Line numbers are off."), 1600);
 }
 
 void JopApp::invalidateStatus() {
@@ -1400,14 +1447,14 @@ void JopApp::toggleStatusPosition() {
     showStatusPosition = !showStatusPosition;
     store.setIntSetting(L"ui.statusPosition", showStatusPosition ? 1 : 0);
     invalidateStatus();
-    showToast(showStatusPosition ? L"Line and column position is on." : L"Line and column position is off.", 1600);
+    showToast(showStatusPosition ? i18n::tr(L"Line and column position is on.") : i18n::tr(L"Line and column position is off."), 1600);
 }
 
 void JopApp::toggleStatusCounts() {
     showStatusCounts = !showStatusCounts;
     store.setIntSetting(L"ui.statusCounts", showStatusCounts ? 1 : 0);
     invalidateStatus();
-    showToast(showStatusCounts ? L"Word and character counts are on." : L"Word and character counts are off.", 1600);
+    showToast(showStatusCounts ? i18n::tr(L"Word and character counts are on.") : i18n::tr(L"Word and character counts are off."), 1600);
 }
 
 void JopApp::applyEditorColors() {
@@ -1782,11 +1829,11 @@ void JopApp::applyTheme() {
     loading = wasLoading;
     if (preview) SendMessageW(preview, EM_SETBKGNDCOLOR, 0, (LPARAM)CL_WHITE);
     if (searchEdit) {
-        SendMessageW(searchEdit, EM_SETCUEBANNER, darkMode ? FALSE : TRUE, (LPARAM)L"Search notes... (Ctrl+F)");
+        SendMessageW(searchEdit, EM_SETCUEBANNER, darkMode ? FALSE : TRUE, (LPARAM)i18n::tr(L"Search notes... (Ctrl+F)").c_str());
         RedrawWindow(searchEdit, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
     }
     if (titleEdit) {
-        SendMessageW(titleEdit, EM_SETCUEBANNER, darkMode ? FALSE : TRUE, (LPARAM)L"Untitled");
+        SendMessageW(titleEdit, EM_SETCUEBANNER, darkMode ? FALSE : TRUE, (LPARAM)i18n::tr(L"Untitled").c_str());
         RedrawWindow(titleEdit, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
     }
     if (sidebar) RedrawWindow(sidebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
@@ -1817,7 +1864,7 @@ void JopApp::toggleDarkMode() {
     store.setIntSetting(L"ui.darkMode", darkMode ? 1 : 0);
     store.setIntSetting(L"ui.girlMode", 0);
     refreshThemeViews();
-    showToast(darkMode ? L"Dark mode is on." : L"Light mode is on.", 1800);
+    showToast(darkMode ? i18n::tr(L"Dark mode is on.") : i18n::tr(L"Light mode is on."), 1800);
 }
 
 void JopApp::toggleGirlMode() {
@@ -1829,7 +1876,10 @@ void JopApp::toggleGirlMode() {
 }
 
 void JopApp::applySettings() {
+    std::wstring oldLang = i18n::current();
     loadSettings();
+    loadLanguage();
+    if (i18n::current() != oldLang) applyLanguage();
     setEditorMargins(editor, showLineNumbers);
     applyFonts();
     applyTheme();
@@ -2170,7 +2220,7 @@ bool JopApp::backupBeforeSync() {
     std::wstring err;
     if (!store.backupBeforeSyncIfPending(keep, &err)) {
         util::logLine(L"Backup before sync failed: " + err);
-        showToast(L"Could not save a backup before sync. Sync was not started.", 5000);
+        showToast(i18n::tr(L"Could not save a backup before sync. Sync was not started."), 5000);
         return false;
     }
     store.setSetting(L"backup.last", util::format(L"%lld", (long long)util::nowMs()));
@@ -2303,7 +2353,7 @@ void JopApp::paintTopbar(Graphics& g, const Layout& L) {
     g.DrawLine(&whiteThin, 31.0f, 25.0f, 37.0f, 25.0f);
     g.DrawLine(&whiteThin, 31.0f, 29.0f, 37.0f, 29.0f);
     txt(g, L"JopXP", fLogo, RectF(56, 9, 110, 24), GC(CL_TEXT), 0, false, true);
-    txt(g, L"JOPLIN-COMPATIBLE NOTES", fTiny, RectF(57, 31, 190, 14), GC(CL_FAINT), 0, true, true);
+    txt(g, i18n::tr(L"JOPLIN-COMPATIBLE NOTES"), fTiny, RectF(57, 31, 190, 14), GC(CL_FAINT), 0, true, true);
 
     // Search field.
     bool searchFocus = (GetFocus() == searchEdit);
@@ -2321,7 +2371,7 @@ void JopApp::paintTopbar(Graphics& g, const Layout& L) {
     bool hovNew = PtInRect(&L.btnNew, mouse) != FALSE;
     fillRound(g, RectF((float)L.btnNew.left, (float)L.btnNew.top, 110.0f, 32.0f), 8.0f, GC(hovNew ? CL_ACCENT_DARK : CL_ACCENT));
     iconPlus(g, (float)L.btnNew.left + 17.0f, 28.0f, 4.8f, Color(255, 255, 255), 1.7f);
-    txt(g, L"New note", fBodyBold, RectF((float)L.btnNew.left + 29.0f, (float)L.btnNew.top, 74.0f, 32.0f), Color(255, 255, 255), 0, false, true);
+    txt(g, i18n::tr(L"New note"), fBodyBold, RectF((float)L.btnNew.left + 29.0f, (float)L.btnNew.top, 74.0f, 32.0f), Color(255, 255, 255), 0, false, true);
 
     // Sync button.
     RectF syncR((float)L.btnSync.left, (float)L.btnSync.top, 32, 32);
@@ -2361,16 +2411,21 @@ void JopApp::paintListHeader(Graphics& g, const Layout& L) {
     txt(g, title, fH2, RectF((float)x, (float)y + 9.0f, (float)std::max(40, L.listW - 170), 24.0f), GC(CL_TEXT), 0, true, true);
     int count = totalNotes;
     std::wstring sub;
-    if (view == ViewKind::Search) sub = util::format(L"%d %s for \"%s\"", count, count == 1 ? L"result" : L"results", searchText.c_str());
-    else sub = ui::formatCount(count, L"note", L"notes");
-    if (view == ViewKind::Trash && count > 0) sub += L"  |  Right-click Trash to empty";
+    if (view == ViewKind::Search) {
+        std::wstring noun = count == 1 ? i18n::tr(L"result") : i18n::tr(L"results");
+        sub = i18n::trf(L"%d %s for \"%s\"", count, noun.c_str(), searchText.c_str());
+    } else {
+        std::wstring noun = count == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+        sub = i18n::trf(L"%d %s", count, noun.c_str());
+    }
+    if (view == ViewKind::Trash && count > 0) sub += L"  |  " + i18n::tr(L"Right-click Trash to empty");
     txt(g, sub, fTiny, RectF((float)x, (float)y + 32.0f, (float)(L.listW - 32), 16.0f), GC(CL_MUTED), 0, true, true);
 
     // Sort button.
     bool hov = PtInRect(&L.sortButton, mouse) != FALSE;
     if (hov) fillRound(g, RectF((float)L.sortButton.left, (float)L.sortButton.top, (float)(L.sortButton.right - L.sortButton.left), 26.0f), 6.0f, GC(CL_HOVER));
-    std::wstring sortLabel = sortBy == L"title" ? L"Title" : (sortBy == L"created" ? L"Created" : L"Updated");
-    txt(g, L"Sort: " + sortLabel, fTiny, RectF((float)L.sortButton.left + 6.0f, (float)L.sortButton.top, 80.0f, 26.0f), GC(CL_MUTED), 2, true, true);
+    std::wstring sortLabel = sortBy == L"title" ? i18n::tr(L"Title") : (sortBy == L"created" ? i18n::tr(L"Created") : i18n::tr(L"Updated"));
+    txt(g, i18n::trf(L"Sort: %s", sortLabel.c_str()), fTiny, RectF((float)L.sortButton.left + 6.0f, (float)L.sortButton.top, 80.0f, 26.0f), GC(CL_MUTED), 2, true, true);
     iconChevron(g, (float)L.sortButton.right - 10.0f, (float)L.sortButton.top + 13.0f, 3.2f, true, GC(CL_MUTED));
 
     // Collapse note list button.
@@ -2386,8 +2441,8 @@ void JopApp::paintStatus(Graphics& g, const Layout& L) {
     if (!(toast.empty() || util::nowMs() >= toastUntil)) return; // toast covers the left status area
     std::wstring text = syncStatusText;
     Color dot = GC(CL_FAINT);
-    if (syncing) { dot = GC(CL_ACCENT); text = syncProgress.empty() ? L"Syncing..." : syncProgress; }
-    else if (!syncConfigured) { dot = GC(CL_FAINT); text = L"Sync is off"; }
+    if (syncing) { dot = GC(CL_ACCENT); text = syncProgress.empty() ? i18n::tr(L"Syncing...") : syncProgress; }
+    else if (!syncConfigured) { dot = GC(CL_FAINT); text = i18n::tr(L"Sync is off"); }
     else if (!text.empty()) {
         if (syncLastStatus == L"error") dot = GC(CL_DANGER);
         else if (syncLastStatus == L"ok") dot = GC(CL_GREEN);
@@ -2415,15 +2470,18 @@ void JopApp::paintStatus(Graphics& g, const Layout& L) {
                 if (lineIdx >= 0) line = (int)lineIdx + 1;
                 if (lineStart >= 0) col = (int)(cp - lineStart) + 1;
             }
-            addPart(util::format(L"Ln %d, Col %d", line, col));
+            addPart(i18n::trf(L"Ln %d, Col %d", line, col));
         }
         if (showStatusCounts) {
             ensureTextCounts();
-            addPart(util::format(L"%d %s, %d %s", editorWordCount, editorWordCount == 1 ? L"word" : L"words",
-                                 editorCharCount, editorCharCount == 1 ? L"character" : L"characters"));
+            std::wstring word = editorWordCount == 1 ? i18n::tr(L"word") : i18n::tr(L"words");
+            std::wstring ch = editorCharCount == 1 ? i18n::tr(L"character") : i18n::tr(L"characters");
+            addPart(i18n::trf(L"%d %s, %d %s", editorWordCount, word.c_str(), editorCharCount, ch.c_str()));
         }
     }
-    addPart(util::format(L"%d %s  |  %d %s", st.notes, st.notes == 1 ? L"note" : L"notes", st.folders, st.folders == 1 ? L"notebook" : L"notebooks"));
+    std::wstring noteNoun = st.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring notebookNoun = st.folders == 1 ? i18n::tr(L"notebook") : i18n::tr(L"notebooks");
+    addPart(i18n::trf(L"%d %s  |  %d %s", st.notes, noteNoun.c_str(), st.folders, notebookNoun.c_str()));
 
     float rightW = std::max(0.0f, std::min((float)L.client.right - 200.0f, textW(g, right, fTiny) + 2.0f));
     float rightX = (float)L.client.right - 12.0f - rightW;
@@ -2450,12 +2508,12 @@ void JopApp::paintEmpty(Graphics& g, const Layout& L) {
     float cy = (float)(L.editArea.top + (L.editArea.bottom - L.editArea.top) / 2);
     std::wstring head, sub;
     bool showButton = L.emptyButton.right > L.emptyButton.left;
-    if (view == ViewKind::Trash) { head = L"Trash is empty"; sub = L"Notes you delete will appear here. You can restore them at any time."; }
-    else if (view == ViewKind::Search) { head = L"No notes found"; sub = L"Try different words, or clear the search to see all notes."; }
-    else if (view == ViewKind::Conflicts) { head = L"No conflicts"; sub = L"Conflict copies appear here when two devices edit the same note."; }
-    else if (view == ViewKind::Favorites) { head = L"No favorites yet"; sub = L"Open a note and click the star to keep it close at hand."; }
-    else if (view == ViewKind::Tag) { head = L"No notes with this tag"; sub = L"Open a note and add this tag from the note header."; }
-    else { head = L"No notes here yet"; sub = L"Create a note to start writing. Markdown works as you type."; }
+    if (view == ViewKind::Trash) { head = i18n::tr(L"Trash is empty"); sub = i18n::tr(L"Notes you delete will appear here. You can restore them at any time."); }
+    else if (view == ViewKind::Search) { head = i18n::tr(L"No notes found"); sub = i18n::tr(L"Try different words, or clear the search to see all notes."); }
+    else if (view == ViewKind::Conflicts) { head = i18n::tr(L"No conflicts"); sub = i18n::tr(L"Conflict copies appear here when two devices edit the same note."); }
+    else if (view == ViewKind::Favorites) { head = i18n::tr(L"No favorites yet"); sub = i18n::tr(L"Open a note and click the star to keep it close at hand."); }
+    else if (view == ViewKind::Tag) { head = i18n::tr(L"No notes with this tag"); sub = i18n::tr(L"Open a note and add this tag from the note header."); }
+    else { head = i18n::tr(L"No notes here yet"); sub = i18n::tr(L"Create a note to start writing. Markdown works as you type."); }
 
     // Soft illustration.
     SolidBrush soft(GC(CL_ACCENT_SOFT));
@@ -2468,7 +2526,7 @@ void JopApp::paintEmpty(Graphics& g, const Layout& L) {
         RectF br((float)L.emptyButton.left, (float)L.emptyButton.top, (float)(L.emptyButton.right - L.emptyButton.left), (float)(L.emptyButton.bottom - L.emptyButton.top));
         fillRound(g, br, 8.0f, GC(hov ? CL_ACCENT_DARK : CL_ACCENT));
         iconPlus(g, br.X + 18.0f, br.Y + br.Height / 2.0f, 4.8f, Color(255, 255, 255), 1.7f);
-        txt(g, L"New note", fBodyBold, RectF(br.X + 30.0f, br.Y, br.Width - 38.0f, br.Height), Color(255, 255, 255), 0, false, true);
+        txt(g, i18n::tr(L"New note"), fBodyBold, RectF(br.X + 30.0f, br.Y, br.Width - 38.0f, br.Height), Color(255, 255, 255), 0, false, true);
     }
 }
 
@@ -2482,8 +2540,8 @@ void JopApp::paintEmptyList(HDC dc, const RECT& rc) {
     SolidBrush circleBrush(GC(CL_HOVER));
     g.FillEllipse(&circleBrush, cx - 30.0f, cy - 36.0f, 60.0f, 60.0f);
     iconSimpleDoc(g, cx, cy - 6.0f, GC(CL_FAINT));
-    std::wstring head = view == ViewKind::Search ? L"No results" : (view == ViewKind::Trash ? L"Trash is empty" : L"No notes");
-    std::wstring sub = view == ViewKind::Search ? L"Check the spelling or try fewer words." : L"Nothing to show in this view.";
+    std::wstring head = view == ViewKind::Search ? i18n::tr(L"No results") : (view == ViewKind::Trash ? i18n::tr(L"Trash is empty") : i18n::tr(L"No notes"));
+    std::wstring sub = view == ViewKind::Search ? i18n::tr(L"Check the spelling or try fewer words.") : i18n::tr(L"Nothing to show in this view.");
     txt(g, head, fTitle, RectF(cx - 120.0f, cy + 32.0f, 240.0f, 24.0f), GC(CL_TEXT), 1, true, true);
     txt(g, sub, fSmall, RectF(cx - 120.0f, cy + 55.0f, 240.0f, 32.0f), GC(CL_MUTED), 1, true, false, true, 2);
 }
@@ -2503,11 +2561,11 @@ void JopApp::buildSideItems(std::vector<SideItem>& out) const {
         SideItem r; r.kind = k; r.id = id; r.title = t; r.count = count; r.y = y; r.h = 30; items.push_back(r); y += 30;
     };
     Stats st = store.stats();
-    header(L"NOTEBOOKS");
-    row(SideItem::All, L"", L"All notes", st.notes);
-    row(SideItem::Favorites, L"", L"Favorites", st.favorites);
-    if (st.conflicts > 0) row(SideItem::Conflicts, L"", L"Conflicts", st.conflicts);
-    row(SideItem::Trash, L"", L"Trash", st.trash);
+    header(i18n::tr(L"NOTEBOOKS"));
+    row(SideItem::All, L"", i18n::tr(L"All notes"), st.notes);
+    row(SideItem::Favorites, L"", i18n::tr(L"Favorites"), st.favorites);
+    if (st.conflicts > 0) row(SideItem::Conflicts, L"", i18n::tr(L"Conflicts"), st.conflicts);
+    row(SideItem::Trash, L"", i18n::tr(L"Trash"), st.trash);
     y += 6;
 
     std::map<std::wstring, std::vector<Folder>> children;
@@ -2534,18 +2592,18 @@ void JopApp::buildSideItems(std::vector<SideItem>& out) const {
     for (const Folder& f : folders) if (!f.parentId.empty() && known.find(f.parentId) == known.end()) roots.push_back(f);
     std::sort(roots.begin(), roots.end(), [](const Folder& a, const Folder& b) { return _wcsicmp(a.title.c_str(), b.title.c_str()) < 0; });
     if (roots.empty()) {
-        SideItem h; h.kind = SideItem::HeaderOnly; h.id = L"hint"; h.title = L"No notebooks yet"; h.y = y; h.h = 28; items.push_back(h); y += 28;
+        SideItem h; h.kind = SideItem::HeaderOnly; h.id = L"hint"; h.title = i18n::tr(L"No notebooks yet"); h.y = y; h.h = 28; items.push_back(h); y += 28;
     } else {
         for (const Folder& f : roots) walk(f, 0);
     }
 
     y += 8;
-    header(L"TAGS");
+    header(i18n::tr(L"TAGS"));
     auto counts = store.tagCounts();
     std::map<std::wstring, int> cm;
     for (const auto& p : counts) cm[p.first] = p.second;
     if (tags.empty()) {
-        SideItem h; h.kind = SideItem::HeaderOnly; h.id = L"hint"; h.title = L"No tags yet"; h.y = y; h.h = 28; items.push_back(h); y += 28;
+        SideItem h; h.kind = SideItem::HeaderOnly; h.id = L"hint"; h.title = i18n::tr(L"No tags yet"); h.y = y; h.h = 28; items.push_back(h); y += 28;
     } else {
         for (const Tag& t : tags) row(SideItem::TagItem, t.id, t.title, cm[t.id]);
     }
@@ -2725,21 +2783,21 @@ void JopApp::onSidebarWheel(int delta) {
 void JopApp::showSidebarContextMenu(const SideItem& item, POINT screenPt) {
     HMENU menu = CreatePopupMenu();
     if (item.kind == SideItem::Trash) {
-        addMenuItem(menu, CMD_EMPTY_TRASH, L"Empty Trash");
+        addMenuItem(menu, CMD_EMPTY_TRASH, i18n::tr(L"Empty Trash").c_str());
     } else if (item.kind == SideItem::FolderItem) {
-        addMenuItem(menu, 8001, L"Open notebook");
-        addMenuItem(menu, 8002, L"New subnotebook...");
-        addMenuItem(menu, 8003, L"Rename notebook...");
+        addMenuItem(menu, 8001, i18n::tr(L"Open notebook").c_str());
+        addMenuItem(menu, 8002, i18n::tr(L"New subnotebook...").c_str());
+        addMenuItem(menu, 8003, i18n::tr(L"Rename notebook...").c_str());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        addMenuItem(menu, 8004, L"Delete notebook");
+        addMenuItem(menu, 8004, i18n::tr(L"Delete notebook").c_str());
     } else if (item.kind == SideItem::TagItem) {
-        addMenuItem(menu, 8011, L"Open tag");
-        addMenuItem(menu, 8012, L"Rename tag...");
-        addMenuItem(menu, 8013, L"Delete tag");
+        addMenuItem(menu, 8011, i18n::tr(L"Open tag").c_str());
+        addMenuItem(menu, 8012, i18n::tr(L"Rename tag...").c_str());
+        addMenuItem(menu, 8013, i18n::tr(L"Delete tag").c_str());
     } else {
-        addMenuItem(menu, CMD_NEW_NOTE, L"New note");
-        addMenuItem(menu, CMD_NEW_NOTEBOOK, L"New notebook...");
-        addMenuItem(menu, CMD_NEW_TAG, L"New tag...");
+        addMenuItem(menu, CMD_NEW_NOTE, i18n::tr(L"New note").c_str());
+        addMenuItem(menu, CMD_NEW_NOTEBOOK, i18n::tr(L"New notebook...").c_str());
+        addMenuItem(menu, CMD_NEW_TAG, i18n::tr(L"New tag...").c_str());
     }
     SetForegroundWindow(hwnd);
     int cmd = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, screenPt.x, screenPt.y, 0, hwnd, nullptr);
@@ -2748,7 +2806,7 @@ void JopApp::showSidebarContextMenu(const SideItem& item, POINT screenPt) {
     if (cmd == 8001) { selectView(ViewKind::Folder, item.id); return; }
     if (cmd == 8002) {
         std::wstring title;
-        if (promptText(hwnd, L"New subnotebook", L"Notebook title:", L"", title)) {
+        if (promptText(hwnd, i18n::tr(L"New subnotebook"), i18n::tr(L"Notebook title:"), L"", title)) {
             std::wstring id = store.addFolder(title, item.id);
             if (!id.empty()) { collapsed.erase(item.id); refreshSidebar(); selectView(ViewKind::Folder, id); }
         }
@@ -2756,7 +2814,7 @@ void JopApp::showSidebarContextMenu(const SideItem& item, POINT screenPt) {
     }
     if (cmd == 8003) {
         std::wstring title = item.title;
-        if (promptText(hwnd, L"Rename notebook", L"Notebook title:", item.title, title)) {
+        if (promptText(hwnd, i18n::tr(L"Rename notebook"), i18n::tr(L"Notebook title:"), item.title, title)) {
             if (store.renameFolder(item.id, title)) { refreshSidebar(); InvalidateRect(hwnd, nullptr, FALSE); if (view == ViewKind::Folder && viewArg == item.id) refreshNoteList(false); }
         }
         return;
@@ -2764,8 +2822,8 @@ void JopApp::showSidebarContextMenu(const SideItem& item, POINT screenPt) {
     if (cmd == 8004) {
         Folder f = store.folder(item.id);
         if (f.id.empty()) return;
-        std::wstring msg = L"Delete notebook \"" + f.title + L"\"?\n\nIts notes will be moved to Trash. Subnotebooks will also be deleted.";
-        if (confirmDelete && MessageBoxW(hwnd, msg.c_str(), L"Delete notebook", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+        std::wstring msg = i18n::trf(L"Delete notebook \"%s\"?\n\nIts notes will be moved to Trash. Subnotebooks will also be deleted.", f.title.c_str());
+        if (confirmDelete && MessageBoxW(hwnd, msg.c_str(), i18n::tr(L"Delete notebook").c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
         int trashed = 0;
         std::vector<std::wstring> descendants = store.descendantFolders(item.id);
         bool wasInsideFolder = (view == ViewKind::Folder) && (viewArg == item.id);
@@ -2777,25 +2835,25 @@ void JopApp::showSidebarContextMenu(const SideItem& item, POINT screenPt) {
             for (const auto& d : descendants) collapsed.erase(d);
             if (wasInsideFolder) { view = ViewKind::All; viewArg.clear(); }
             refreshAll(true, true);
-            showToast(trashed > 0 ? L"Notebook deleted. Notes moved to Trash." : L"Notebook deleted.");
+            showToast(trashed > 0 ? i18n::tr(L"Notebook deleted. Notes moved to Trash.") : i18n::tr(L"Notebook deleted."));
         }
         return;
     }
     if (cmd == 8011) { selectView(ViewKind::Tag, item.id); return; }
     if (cmd == 8012) {
         std::wstring title = item.title;
-        if (promptText(hwnd, L"Rename tag", L"Tag name:", item.title, title)) {
+        if (promptText(hwnd, i18n::tr(L"Rename tag"), i18n::tr(L"Tag name:"), item.title, title)) {
             if (store.renameTag(item.id, title)) { refreshSidebar(); if (view == ViewKind::Tag && viewArg == item.id) refreshNoteList(false); InvalidateRect(hwnd, nullptr, FALSE); }
         }
         return;
     }
     if (cmd == 8013) {
-        std::wstring msg = L"Delete tag \"" + item.title + L"\"?\n\nThe notes stay. They only lose this tag.";
-        if (confirmDelete && MessageBoxW(hwnd, msg.c_str(), L"Delete tag", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+        std::wstring msg = i18n::trf(L"Delete tag \"%s\"?\n\nThe notes stay. They only lose this tag.", item.title.c_str());
+        if (confirmDelete && MessageBoxW(hwnd, msg.c_str(), i18n::tr(L"Delete tag").c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
         if (store.deleteTag(item.id)) {
             if (view == ViewKind::Tag && viewArg == item.id) view = ViewKind::All;
             refreshAll(true, true);
-            showToast(L"Tag deleted.");
+            showToast(i18n::tr(L"Tag deleted."));
         }
         return;
     }
@@ -2840,11 +2898,11 @@ void JopApp::paintNoteRow(HWND h, const DRAWITEMSTRUCT* dis) {
         titleX = x + 22.0f;
     }
     std::wstring title = util::trim(n.title);
-    if (title.empty()) title = L"Untitled";
+    if (title.empty()) title = i18n::tr(L"Untitled");
     Color titleCol = selected ? GC(CL_SELECT_TEXT) : GC(CL_TEXT);
     txt(g, title, fNoteTitle, RectF(titleX, r.Y + 9.0f, right - titleX - 16.0f, 22.0f), titleCol, 0, true, true);
 
-    std::wstring ex = n.body.empty() ? L"No additional text" : md::excerpt(n.body, 240);
+    std::wstring ex = n.body.empty() ? i18n::tr(L"No additional text") : md::excerpt(n.body, 240);
     Color selSub = g_darkMode ? Color(255, 203, 213, 225) : (g_girlMode ? Color(255, 112, 60, 102) : Color(255, 71, 93, 122));
     Color exCol = selected ? selSub : GC(CL_MUTED);
     txt(g, ex, fSmall, RectF(x, r.Y + 32.0f, right - x, 34.0f), exCol, 0, true, false, true, 2);
@@ -2899,13 +2957,13 @@ std::vector<std::pair<RECT, std::wstring>> JopApp::tagChipRects(const Layout& L,
         out.push_back({ r, tagsFor[i].id });
         x += w + 6;
         if (i + 1 == tagsFor.size()) {
-            std::wstring plus = L"+ Add tag";
+            std::wstring plus = i18n::tr(L"+ Add tag");
             int aw = (int)textW(g, plus, fTiny) + 20;
             if (x + aw <= maxX) { RECT ar = { x, y, x + aw, y + 24 }; if (addRect) *addRect = ar; }
         }
     }
     if (tagsFor.empty()) {
-        std::wstring plus = L"+ Add tag";
+        std::wstring plus = i18n::tr(L"+ Add tag");
         int aw = (int)textW(g, plus, fTiny) + 20;
         RECT ar = { x, y, x + aw, y + 24 };
         if (addRect) *addRect = ar;
@@ -2925,8 +2983,8 @@ void JopApp::paintNoteHeader(Graphics& g, const Layout& L) {
             else { fillRound(g, rf, 6.0f, GC(hov ? CL_DANGER_SOFT : CL_WHITE)); strokeRound(g, rf, 6.0f, GC(CL_DANGER, 150), 1.0f); }
             txt(g, label, fSmall, rf, primary ? Color(255, 255, 255) : GC(CL_DANGER), 1, true, true);
         };
-        drawBtn(L.trashRestore, L"Restore", true);
-        drawBtn(L.trashDelete, L"Delete forever", false);
+        drawBtn(L.trashRestore, i18n::tr(L"Restore"), true);
+        drawBtn(L.trashDelete, i18n::tr(L"Delete forever"), false);
     } else {
         bool fav = currentNote.favorite;
         bool hovStar = PtInRect(&L.starButton, mouse) != FALSE;
@@ -2961,10 +3019,10 @@ void JopApp::paintNoteHeader(Graphics& g, const Layout& L) {
         RectF ar((float)addRect.left, (float)addRect.top, (float)aw, 24.0f);
         bool hov = PtInRect(&addRect, mouse) != FALSE;
         strokeRound(g, ar, 12.0f, GC(hov ? CL_ACCENT : CL_BORDER, 255), 1.0f);
-        txt(g, aw >= 54 ? L"+ Add tag" : L"+", fTiny, ar, GC(hov ? CL_ACCENT_DARK : CL_MUTED), 1, true, true);
+        txt(g, aw >= 54 ? i18n::tr(L"+ Add tag") : i18n::tr(L"+"), fTiny, ar, GC(hov ? CL_ACCENT_DARK : CL_MUTED), 1, true, true);
     }
     if (trashed) {
-        txt(g, L"In Trash - read only", fTiny, RectF((float)L.tagRow.right - 180.0f, (float)L.tagRow.top, 180.0f, 24.0f), GC(CL_AMBER), 2, true, true);
+        txt(g, i18n::tr(L"In Trash - read only"), fTiny, RectF((float)L.tagRow.right - 180.0f, (float)L.tagRow.top, 180.0f, 24.0f), GC(CL_AMBER), 2, true, true);
     }
     // Divider above toolbar.
     Pen headerSep(GC(CL_SEP), 1.0f);
@@ -3057,7 +3115,7 @@ void JopApp::paintToolbar(Graphics& g, const Layout& L) {
     int segY = y;
     if (segX > x + count * (FMT_BTN + FMT_GAP) + 8) {
         fillRound(g, RectF((float)segX, (float)segY, (float)(segW * 3), (float)segH), 7.0f, GC(CL_INPUT));
-        const wchar_t* labels[3] = { L"Editor", L"Split", L"Styled" };
+        std::wstring labels[3] = { i18n::tr(L"Editor"), i18n::tr(L"Split"), i18n::tr(L"Styled") };
         static const int modes[3] = { 0, 1, 2 };
         for (int i = 0; i < 3; ++i) {
             RECT r = { segX + i * segW, segY, segX + (i + 1) * segW, segY + segH };
@@ -3092,15 +3150,15 @@ NoteQuery JopApp::currentQuery() const {
 
 std::wstring JopApp::currentViewTitle() const {
     switch (view) {
-        case ViewKind::All: return L"All notes";
-        case ViewKind::Favorites: return L"Favorites";
-        case ViewKind::Conflicts: return L"Conflicts";
-        case ViewKind::Trash: return L"Trash";
-        case ViewKind::Search: return L"Search";
-        case ViewKind::Folder: { Folder f = store.folder(viewArg); return f.id.empty() ? L"Notebook" : f.title; }
-        case ViewKind::Tag: { Tag t = store.tag(viewArg); return t.id.empty() ? L"Tag" : L"#" + t.title; }
+        case ViewKind::All: return i18n::tr(L"All notes");
+        case ViewKind::Favorites: return i18n::tr(L"Favorites");
+        case ViewKind::Conflicts: return i18n::tr(L"Conflicts");
+        case ViewKind::Trash: return i18n::tr(L"Trash");
+        case ViewKind::Search: return i18n::tr(L"Search");
+        case ViewKind::Folder: { Folder f = store.folder(viewArg); return f.id.empty() ? i18n::tr(L"Notebook") : f.title; }
+        case ViewKind::Tag: { Tag t = store.tag(viewArg); return t.id.empty() ? i18n::tr(L"Tag") : L"#" + t.title; }
     }
-    return L"Notes";
+    return i18n::tr(L"Notes");
 }
 
 void JopApp::refreshSidebar() {
@@ -3228,10 +3286,10 @@ void JopApp::clearSelectedNote() {
 }
 
 void JopApp::updateWindowTitle() {
-    std::wstring t = L"JopXP";
+    std::wstring t = i18n::tr(L"JopXP");
     if (hasNote) {
         std::wstring title = util::trim(currentNote.title);
-        if (!title.empty()) t = title + L" - JopXP";
+        if (!title.empty()) t = i18n::trf(L"%s - JopXP", title.c_str());
     }
     SetWindowTextW(hwnd, t.c_str());
 }
@@ -3371,7 +3429,7 @@ bool JopApp::commitEditor(bool renderNow) {
     updated.title = title;
     updated.body = body;
     if (!store.updateNote(updated, true)) {
-        showToast(L"Could not save the note. Check the log for details.", 5000);
+        showToast(i18n::tr(L"Could not save the note. Check the log for details."), 5000);
         return false;
     }
     currentNote = updated;
@@ -3437,12 +3495,12 @@ void JopApp::newNote() {
         folderId = store.getSetting(L"ui.lastFolder", L"");
         if (folderId.empty() || store.folder(folderId).id.empty()) {
             auto fs = store.folders();
-            if (fs.empty()) folderId = store.addFolder(L"Notes", L"");
+            if (fs.empty()) folderId = store.addFolder(i18n::tr(L"Notes"), L"");
             else folderId = fs.front().id;
         }
     }
     std::wstring id = store.createNote(folderId, L"", L"");
-    if (id.empty()) { showToast(L"Could not create the note.", 5000); return; }
+    if (id.empty()) { showToast(i18n::tr(L"Could not create the note."), 5000); return; }
     store.setSetting(L"ui.lastFolder", folderId);
     collapsed.erase(folderId);
     // If the current view would hide the new note, switch to its notebook.
@@ -3459,18 +3517,18 @@ void JopApp::newNote() {
 
 void JopApp::newNotebook() {
     std::wstring title;
-    if (!promptText(hwnd, L"New notebook", L"Notebook title:", L"", title)) return;
+    if (!promptText(hwnd, i18n::tr(L"New notebook"), i18n::tr(L"Notebook title:"), L"", title)) return;
     if (dirty && hasNote) commitEditor(false);
     std::wstring id = store.addFolder(title, L"");
-    if (!id.empty()) { collapsed.clear(); refreshSidebar(); selectView(ViewKind::Folder, id); showToast(L"Notebook created."); }
+    if (!id.empty()) { collapsed.clear(); refreshSidebar(); selectView(ViewKind::Folder, id); showToast(i18n::tr(L"Notebook created.")); }
 }
 
 void JopApp::newTag() {
     std::wstring title;
-    if (!promptText(hwnd, L"New tag", L"Tag name:", L"", title)) return;
+    if (!promptText(hwnd, i18n::tr(L"New tag"), i18n::tr(L"Tag name:"), L"", title)) return;
     if (dirty && hasNote) commitEditor(false);
     std::wstring id = store.addTag(title);
-    if (!id.empty()) { refreshSidebar(); showToast(L"Tag created."); }
+    if (!id.empty()) { refreshSidebar(); showToast(i18n::tr(L"Tag created.")); }
 }
 
 void JopApp::duplicateCurrentNote() {
@@ -3481,34 +3539,34 @@ void JopApp::duplicateCurrentNote() {
         if (view == ViewKind::Trash) { view = ViewKind::All; }
         currentNoteId = newId;
         refreshAll(true, true);
-        showToast(L"Note duplicated.");
-    } else showToast(L"Could not duplicate the note.", 4000);
+        showToast(i18n::tr(L"Note duplicated."));
+    } else showToast(i18n::tr(L"Could not duplicate the note."), 4000);
 }
 
 void JopApp::deleteCurrentNote(bool permanent) {
     if (!hasNote) return;
     if (dirty) commitEditor(false);
     std::wstring title = util::trim(currentNote.title);
-    if (title.empty()) title = L"Untitled";
+    if (title.empty()) title = i18n::tr(L"Untitled");
     if (permanent) {
-        std::wstring msg = L"Permanently delete \"" + title + L"\"?\n\nThis cannot be undone.";
-        if (MessageBoxW(hwnd, msg.c_str(), L"Delete forever", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
-        if (!store.deleteNotePermanently(currentNoteId)) { showToast(L"Could not delete the note.", 4000); return; }
+        std::wstring msg = i18n::trf(L"Permanently delete \"%s\"?\n\nThis cannot be undone.", title.c_str());
+        if (MessageBoxW(hwnd, msg.c_str(), i18n::tr(L"Delete forever").c_str(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+        if (!store.deleteNotePermanently(currentNoteId)) { showToast(i18n::tr(L"Could not delete the note."), 4000); return; }
         hasNote = false;
         currentNoteId.clear();
         refreshAll(false, true);
-        showToast(L"Note deleted forever.");
+        showToast(i18n::tr(L"Note deleted forever."));
     } else {
         if (currentNote.deletedTime > 0) return;
         if (confirmDelete) {
-            std::wstring msg = L"Move \"" + title + L"\" to Trash?";
-            if (MessageBoxW(hwnd, msg.c_str(), L"Move to Trash", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+            std::wstring msg = i18n::trf(L"Move \"%s\" to Trash?", title.c_str());
+            if (MessageBoxW(hwnd, msg.c_str(), i18n::tr(L"Move to Trash").c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
         }
-        if (!store.deleteNote(currentNoteId)) { showToast(L"Could not move the note to Trash.", 4000); return; }
+        if (!store.deleteNote(currentNoteId)) { showToast(i18n::tr(L"Could not move the note to Trash."), 4000); return; }
         hasNote = false;
         currentNoteId.clear();
         refreshAll(false, true);
-        showToast(L"Note moved to Trash.");
+        showToast(i18n::tr(L"Note moved to Trash."));
     }
 }
 
@@ -3522,20 +3580,22 @@ void JopApp::restoreCurrentNote() {
         } else {
             refreshAll(true, true);
         }
-        showToast(L"Note restored.");
-    } else showToast(L"Could not restore the note.", 4000);
+        showToast(i18n::tr(L"Note restored."));
+    } else showToast(i18n::tr(L"Could not restore the note."), 4000);
 }
 
 void JopApp::emptyTrash() {
     Stats st = store.stats();
-    if (st.trash == 0) { showToast(L"Trash is already empty."); return; }
-    std::wstring msg = util::format(L"Permanently delete all %d %s in Trash?\n\nThis cannot be undone.", st.trash, st.trash == 1 ? L"note" : L"notes");
-    if (MessageBoxW(hwnd, msg.c_str(), L"Empty Trash", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+    if (st.trash == 0) { showToast(i18n::tr(L"Trash is already empty.")); return; }
+    std::wstring trashNoun = st.trash == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring msg = i18n::trf(L"Permanently delete all %d %s in Trash?\n\nThis cannot be undone.", st.trash, trashNoun.c_str());
+    if (MessageBoxW(hwnd, msg.c_str(), i18n::tr(L"Empty Trash").c_str(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
     int n = store.emptyTrash();
     hasNote = false;
     currentNoteId.clear();
     refreshAll(false, true);
-    showToast(util::format(L"Trash emptied. %d %s deleted.", n, n == 1 ? L"note" : L"notes"));
+    std::wstring deletedNoun = n == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    showToast(i18n::trf(L"Trash emptied. %d %s deleted.", n, deletedNoun.c_str()));
 }
 
 void JopApp::toggleFavorite() {
@@ -3545,7 +3605,7 @@ void JopApp::toggleFavorite() {
     currentNote = store.note(currentNote.id);
     if (view == ViewKind::Favorites) refreshAll(true, false);
     else { updateNoteListItem(); refreshSidebar(); InvalidateRect(hwnd, nullptr, FALSE); }
-    showToast(currentNote.favorite ? L"Added to Favorites." : L"Removed from Favorites.");
+    showToast(currentNote.favorite ? i18n::tr(L"Added to Favorites.") : i18n::tr(L"Removed from Favorites."));
 }
 
 void JopApp::toggleTodo() {
@@ -3557,7 +3617,7 @@ void JopApp::toggleTodo() {
     refreshSidebar();
     updateWindowTitle();
     InvalidateRect(hwnd, nullptr, FALSE);
-    showToast(currentNote.isTodo ? L"Note marked as to-do." : L"To-do mark removed.");
+    showToast(currentNote.isTodo ? i18n::tr(L"Note marked as to-do.") : i18n::tr(L"To-do mark removed."));
 }
 
 void JopApp::toggleTodoCompleted(const std::wstring& noteId) {
@@ -3579,11 +3639,11 @@ void JopApp::moveCurrentNoteTo(const std::wstring& folderId) {
     if (!hasNote || currentNote.deletedTime > 0) return;
     if (store.folder(folderId).id.empty()) return;
     if (dirty) commitEditor(false);
-    if (!store.moveNote(currentNoteId, folderId)) { showToast(L"Could not move the note.", 4000); return; }
+    if (!store.moveNote(currentNoteId, folderId)) { showToast(i18n::tr(L"Could not move the note."), 4000); return; }
     currentNote.parentId = folderId;
     collapsed.erase(folderId);
     refreshAll(true, false);
-    showToast(L"Moved to " + store.folder(folderId).title + L".");
+    showToast(i18n::trf(L"Moved to %s.", store.folder(folderId).title.c_str()));
 }
 
 // ============================================================================
@@ -3605,7 +3665,7 @@ void JopApp::openTagMenu() {
         AppendMenuW(menu, flags, 5000 + (UINT)i, allTags[i].title.c_str());
     }
     if (!allTags.empty()) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(menu, 5999, L"New tag...");
+    addMenuItem(menu, 5999, i18n::tr(L"New tag...").c_str());
     POINT pt = { addRect.left, addRect.bottom + 2 };
     ClientToScreen(hwnd, &pt);
     SetForegroundWindow(hwnd);
@@ -3615,7 +3675,7 @@ void JopApp::openTagMenu() {
     std::wstring tagId;
     if (cmd == 5999) {
         std::wstring title;
-        if (!promptText(hwnd, L"New tag", L"Tag name:", L"", title)) return;
+        if (!promptText(hwnd, i18n::tr(L"New tag"), i18n::tr(L"Tag name:"), L"", title)) return;
         tagId = store.addTag(title);
         if (tagId.empty()) return;
     } else if (cmd >= 5000 && cmd < 5200) {
@@ -3638,17 +3698,17 @@ void JopApp::openNoteMenu(POINT screenPt) {
     if (!hasNote) return;
     HMENU menu = CreatePopupMenu();
     if (currentNote.deletedTime > 0) {
-        addMenuItem(menu, CMD_RESTORE_NOTE, L"Restore note");
-        addMenuItem(menu, CMD_DELETE_PERMANENT, L"Delete forever...");
+        addMenuItem(menu, CMD_RESTORE_NOTE, i18n::tr(L"Restore note").c_str());
+        addMenuItem(menu, CMD_DELETE_PERMANENT, i18n::tr(L"Delete forever...").c_str());
     } else {
-        addMenuItem(menu, CMD_DUPLICATE_NOTE, L"Duplicate note");
-        addMenuItem(menu, CMD_TOGGLE_FAVORITE, currentNote.favorite ? L"Remove from Favorites" : L"Add to Favorites");
-        addMenuItem(menu, CMD_TOGGLE_TODO, currentNote.isTodo ? L"Remove to-do mark" : L"Mark as to-do");
-        addMenuItem(menu, CMD_HISTORY, L"Note history...");
-        if (currentNote.isConflict) addMenuItem(menu, CMD_RESOLVE_CONFLICTS, L"Resolve conflict...");
-        addMenuItem(menu, CMD_NOTE_PROPERTIES, L"Note properties...");
-        addMenuItem(menu, CMD_RECORD_AUDIO, L"Record audio note...");
-        addMenuItem(menu, CMD_OCR_NOTE, L"OCR images in note");
+        addMenuItem(menu, CMD_DUPLICATE_NOTE, i18n::tr(L"Duplicate note").c_str());
+        addMenuItem(menu, CMD_TOGGLE_FAVORITE, currentNote.favorite ? i18n::tr(L"Remove from Favorites").c_str() : i18n::tr(L"Add to Favorites").c_str());
+        addMenuItem(menu, CMD_TOGGLE_TODO, currentNote.isTodo ? i18n::tr(L"Remove to-do mark").c_str() : i18n::tr(L"Mark as to-do").c_str());
+        addMenuItem(menu, CMD_HISTORY, i18n::tr(L"Note history...").c_str());
+        if (currentNote.isConflict) addMenuItem(menu, CMD_RESOLVE_CONFLICTS, i18n::tr(L"Resolve conflict...").c_str());
+        addMenuItem(menu, CMD_NOTE_PROPERTIES, i18n::tr(L"Note properties...").c_str());
+        addMenuItem(menu, CMD_RECORD_AUDIO, i18n::tr(L"Record audio note...").c_str());
+        addMenuItem(menu, CMD_OCR_NOTE, i18n::tr(L"OCR images in note").c_str());
         HMENU moveMenu = CreatePopupMenu();
         auto fs = store.folders();
         for (size_t i = 0; i < fs.size() && i < 300; ++i) {
@@ -3660,10 +3720,10 @@ void JopApp::openNoteMenu(POINT screenPt) {
             }
             AppendMenuW(moveMenu, flags, 7000 + (UINT)i, label.c_str());
         }
-        if (fs.empty()) addMenuItem(moveMenu, 7998, L"No notebooks");
-        AppendMenuW(menu, MF_POPUP, (UINT_PTR)moveMenu, L"Move to notebook");
+        if (fs.empty()) addMenuItem(moveMenu, 7998, i18n::tr(L"No notebooks").c_str());
+        AppendMenuW(menu, MF_POPUP, (UINT_PTR)moveMenu, i18n::tr(L"Move to notebook").c_str());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        addMenuItem(menu, CMD_DELETE_NOTE, L"Move to Trash");
+        addMenuItem(menu, CMD_DELETE_NOTE, i18n::tr(L"Move to Trash").c_str());
     }
     SetForegroundWindow(hwnd);
     int cmd = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, screenPt.x, screenPt.y, 0, hwnd, nullptr);
@@ -3677,12 +3737,12 @@ void JopApp::openNoteMenu(POINT screenPt) {
 
 void JopApp::openSortMenu() {
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING | (sortBy == L"updated" ? MF_CHECKED : 0), CMD_SORT_UPDATED, L"Updated");
-    AppendMenuW(menu, MF_STRING | (sortBy == L"created" ? MF_CHECKED : 0), CMD_SORT_CREATED, L"Created");
-    AppendMenuW(menu, MF_STRING | (sortBy == L"title" ? MF_CHECKED : 0), CMD_SORT_TITLE, L"Title (A-Z)");
-    AppendMenuW(menu, MF_STRING | (sortBy == L"custom" ? MF_CHECKED : 0), CMD_SORT_CUSTOM, L"Custom order");
+    AppendMenuW(menu, MF_STRING | (sortBy == L"updated" ? MF_CHECKED : 0), CMD_SORT_UPDATED, i18n::tr(L"Updated").c_str());
+    AppendMenuW(menu, MF_STRING | (sortBy == L"created" ? MF_CHECKED : 0), CMD_SORT_CREATED, i18n::tr(L"Created").c_str());
+    AppendMenuW(menu, MF_STRING | (sortBy == L"title" ? MF_CHECKED : 0), CMD_SORT_TITLE, i18n::tr(L"Title (A-Z)").c_str());
+    AppendMenuW(menu, MF_STRING | (sortBy == L"custom" ? MF_CHECKED : 0), CMD_SORT_CUSTOM, i18n::tr(L"Custom order").c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING | (sortDesc ? MF_CHECKED : 0), CMD_SORT_REVERSE, L"Reverse sort order");
+    AppendMenuW(menu, MF_STRING | (sortDesc ? MF_CHECKED : 0), CMD_SORT_REVERSE, i18n::tr(L"Reverse sort order").c_str());
     POINT pt = { (getLayout().sortButton.right - 130), getLayout().sortButton.bottom + 2 };
     ClientToScreen(hwnd, &pt);
     SetForegroundWindow(hwnd);
@@ -3713,29 +3773,29 @@ HMENU JopApp::buildMainMenu() const {
     HMENU menu = CreateMenu();
     if (!menu) return nullptr;
     HMENU file = CreatePopupMenu();
-    addMenuItem(file, CMD_NEW_NOTE, L"New note\tCtrl+N");
-    addMenuItem(file, CMD_NEW_NOTEBOOK, L"New notebook...\tCtrl+Shift+N");
-    addMenuItem(file, CMD_NEW_TAG, L"New tag...");
+    addMenuItem(file, CMD_NEW_NOTE, i18n::tr(L"New note\tCtrl+N").c_str());
+    addMenuItem(file, CMD_NEW_NOTEBOOK, i18n::tr(L"New notebook...\tCtrl+Shift+N").c_str());
+    addMenuItem(file, CMD_NEW_TAG, i18n::tr(L"New tag...").c_str());
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     HMENU imp = CreatePopupMenu();
-    addMenuItem(imp, CMD_IMPORT_JEX, L"Joplin export (*.jex)...");
-    addMenuItem(imp, CMD_IMPORT_MD, L"Markdown files and folders...");
-    addMenuItem(imp, CMD_IMPORT_RAW, L"Joplin RAW directory...");
-    addMenuItem(imp, CMD_IMPORT_ENEX, L"Evernote export (*.enex)...");
-    addMenuItem(imp, CMD_IMPORT_HTML, L"HTML files folder...");
-    addMenuItem(imp, CMD_IMPORT_TXT, L"Plain text files folder...");
-    addMenuItem(imp, CMD_IMPORT_NOTION, L"Notion export folder (unzipped)...");
-    AppendMenuW(file, MF_POPUP, (UINT_PTR)imp, L"Import");
+    addMenuItem(imp, CMD_IMPORT_JEX, i18n::tr(L"Joplin export (*.jex)...").c_str());
+    addMenuItem(imp, CMD_IMPORT_MD, i18n::tr(L"Markdown files and folders...").c_str());
+    addMenuItem(imp, CMD_IMPORT_RAW, i18n::tr(L"Joplin RAW directory...").c_str());
+    addMenuItem(imp, CMD_IMPORT_ENEX, i18n::tr(L"Evernote export (*.enex)...").c_str());
+    addMenuItem(imp, CMD_IMPORT_HTML, i18n::tr(L"HTML files folder...").c_str());
+    addMenuItem(imp, CMD_IMPORT_TXT, i18n::tr(L"Plain text files folder...").c_str());
+    addMenuItem(imp, CMD_IMPORT_NOTION, i18n::tr(L"Notion export folder (unzipped)...").c_str());
+    AppendMenuW(file, MF_POPUP, (UINT_PTR)imp, i18n::tr(L"Import").c_str());
     HMENU exp = CreatePopupMenu();
-    addMenuItem(exp, CMD_EXPORT_JEX, L"Joplin export (*.jex)...");
-    addMenuItem(exp, CMD_EXPORT_MD, L"Markdown files...");
-    addMenuItem(exp, CMD_EXPORT_HTML, L"HTML pages...");
-    addMenuItem(exp, CMD_EXPORT_PDF, L"Current note as PDF...");
-    AppendMenuW(file, MF_POPUP, (UINT_PTR)exp, L"Export");
+    addMenuItem(exp, CMD_EXPORT_JEX, i18n::tr(L"Joplin export (*.jex)...").c_str());
+    addMenuItem(exp, CMD_EXPORT_MD, i18n::tr(L"Markdown files...").c_str());
+    addMenuItem(exp, CMD_EXPORT_HTML, i18n::tr(L"HTML pages...").c_str());
+    addMenuItem(exp, CMD_EXPORT_PDF, i18n::tr(L"Current note as PDF...").c_str());
+    AppendMenuW(file, MF_POPUP, (UINT_PTR)exp, i18n::tr(L"Export").c_str());
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(file, CMD_PRINT, L"Print...\tCtrl+Shift+P");
-    addMenuItem(file, CMD_SYNC, L"Synchronise now\tCtrl+Shift+S");
-    addMenuItem(file, CMD_SETTINGS, L"Settings...\tCtrl+,");
+    addMenuItem(file, CMD_PRINT, i18n::tr(L"Print...\tCtrl+Shift+P").c_str());
+    addMenuItem(file, CMD_SYNC, i18n::tr(L"Synchronise now\tCtrl+Shift+S").c_str());
+    addMenuItem(file, CMD_SETTINGS, i18n::tr(L"Settings...\tCtrl+,").c_str());
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     HMENU prof = CreatePopupMenu();
     auto profs = listProfiles(profileRoot);
@@ -3744,80 +3804,80 @@ HMENU JopApp::buildMainMenu() const {
         AppendMenuW(prof, flags, 9000 + (UINT)i, profs[i].c_str());
     }
     AppendMenuW(prof, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(prof, CMD_PROFILE_NEW, L"New profile...");
-    AppendMenuW(file, MF_POPUP, (UINT_PTR)prof, L"Profile");
+    addMenuItem(prof, CMD_PROFILE_NEW, i18n::tr(L"New profile...").c_str());
+    AppendMenuW(file, MF_POPUP, (UINT_PTR)prof, i18n::tr(L"Profile").c_str());
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(file, CMD_EXIT, L"Exit\tCtrl+Q");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)file, L"&File");
+    addMenuItem(file, CMD_EXIT, i18n::tr(L"Exit\tCtrl+Q").c_str());
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)file, i18n::tr(L"&File").c_str());
 
     HMENU edit = CreatePopupMenu();
-    addMenuItem(edit, CMD_FORMAT_BOLD, L"Bold\tCtrl+B");
-    addMenuItem(edit, CMD_FORMAT_ITALIC, L"Italic\tCtrl+I");
-    addMenuItem(edit, CMD_FORMAT_STRIKE, L"Strikethrough\tCtrl+Shift+X");
-    addMenuItem(edit, CMD_FORMAT_CODE, L"Inline code snippet\tCtrl+Shift+C");
-    addMenuItem(edit, CMD_FORMAT_CODE_BLOCK, L"Code block");
-    addMenuItem(edit, CMD_FORMAT_QUOTE, L"Quote\tCtrl+Shift+Q");
-    addMenuItem(edit, CMD_FORMAT_BULLETS, L"Bulleted list\tCtrl+Shift+U");
-    addMenuItem(edit, CMD_FORMAT_NUMBERS, L"Numbered list\tCtrl+Shift+O");
-    addMenuItem(edit, CMD_FORMAT_TODO, L"To-do checkbox\tCtrl+Shift+T");
-    addMenuItem(edit, CMD_FORMAT_LINK, L"Link\tCtrl+K");
+    addMenuItem(edit, CMD_FORMAT_BOLD, i18n::tr(L"Bold\tCtrl+B").c_str());
+    addMenuItem(edit, CMD_FORMAT_ITALIC, i18n::tr(L"Italic\tCtrl+I").c_str());
+    addMenuItem(edit, CMD_FORMAT_STRIKE, i18n::tr(L"Strikethrough\tCtrl+Shift+X").c_str());
+    addMenuItem(edit, CMD_FORMAT_CODE, i18n::tr(L"Inline code snippet\tCtrl+Shift+C").c_str());
+    addMenuItem(edit, CMD_FORMAT_CODE_BLOCK, i18n::tr(L"Code block").c_str());
+    addMenuItem(edit, CMD_FORMAT_QUOTE, i18n::tr(L"Quote\tCtrl+Shift+Q").c_str());
+    addMenuItem(edit, CMD_FORMAT_BULLETS, i18n::tr(L"Bulleted list\tCtrl+Shift+U").c_str());
+    addMenuItem(edit, CMD_FORMAT_NUMBERS, i18n::tr(L"Numbered list\tCtrl+Shift+O").c_str());
+    addMenuItem(edit, CMD_FORMAT_TODO, i18n::tr(L"To-do checkbox\tCtrl+Shift+T").c_str());
+    addMenuItem(edit, CMD_FORMAT_LINK, i18n::tr(L"Link\tCtrl+K").c_str());
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(edit, CMD_ATTACH_FILE, L"Attach file...\tCtrl+Shift+A");
-    addMenuItem(edit, CMD_DUPLICATE_NOTE, L"Duplicate note\tCtrl+Shift+D");
-    addMenuItem(edit, CMD_TOGGLE_FAVORITE, L"Favorite note\tCtrl+Shift+F");
-    addMenuItem(edit, CMD_TOGGLE_TODO, L"To-do note\tCtrl+Shift+G");
-    addMenuItem(edit, CMD_HISTORY, L"Note history...\tCtrl+Shift+H");
+    addMenuItem(edit, CMD_ATTACH_FILE, i18n::tr(L"Attach file...\tCtrl+Shift+A").c_str());
+    addMenuItem(edit, CMD_DUPLICATE_NOTE, i18n::tr(L"Duplicate note\tCtrl+Shift+D").c_str());
+    addMenuItem(edit, CMD_TOGGLE_FAVORITE, i18n::tr(L"Favorite note\tCtrl+Shift+F").c_str());
+    addMenuItem(edit, CMD_TOGGLE_TODO, i18n::tr(L"To-do note\tCtrl+Shift+G").c_str());
+    addMenuItem(edit, CMD_HISTORY, i18n::tr(L"Note history...\tCtrl+Shift+H").c_str());
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(edit, CMD_RECORD_AUDIO, L"Record audio note...");
-    addMenuItem(edit, CMD_OCR_NOTE, L"OCR images in note");
-    addMenuItem(edit, CMD_NOTE_PROPERTIES, L"Note properties...\tCtrl+Shift+I");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)edit, L"&Edit");
+    addMenuItem(edit, CMD_RECORD_AUDIO, i18n::tr(L"Record audio note...").c_str());
+    addMenuItem(edit, CMD_OCR_NOTE, i18n::tr(L"OCR images in note").c_str());
+    addMenuItem(edit, CMD_NOTE_PROPERTIES, i18n::tr(L"Note properties...\tCtrl+Shift+I").c_str());
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)edit, i18n::tr(L"&Edit").c_str());
 
     HMENU viewM = CreatePopupMenu();
-    AppendMenuW(viewM, MF_STRING | (layoutMode == 0 ? MF_CHECKED : 0), CMD_LAYOUT_EDITOR, L"Editor only\tCtrl+1");
-    AppendMenuW(viewM, MF_STRING | (layoutMode == 1 ? MF_CHECKED : 0), CMD_LAYOUT_SPLIT, L"Split\tCtrl+2");
-    AppendMenuW(viewM, MF_STRING | (layoutMode == 2 ? MF_CHECKED : 0), CMD_LAYOUT_STYLED, L"Styled\tCtrl+3");
-    AppendMenuW(viewM, MF_STRING | (showLineNumbers ? MF_CHECKED : 0), CMD_TOGGLE_LINE_NUMBERS, L"Line numbers");
-    AppendMenuW(viewM, MF_STRING | (showStatusPosition ? MF_CHECKED : 0), CMD_TOGGLE_STATUS_POSITION, L"Status bar: line and column");
-    AppendMenuW(viewM, MF_STRING | (showStatusCounts ? MF_CHECKED : 0), CMD_TOGGLE_STATUS_COUNTS, L"Status bar: word and character counts");
-    AppendMenuW(viewM, MF_STRING | (distractionFree ? MF_CHECKED : 0), CMD_DISTRACTION_FREE, L"Distraction-free mode\tF11");
-    AppendMenuW(viewM, MF_STRING | (darkMode ? MF_CHECKED : 0), CMD_TOGGLE_DARK_MODE, L"Dark mode\tCtrl+Shift+M");
+    AppendMenuW(viewM, MF_STRING | (layoutMode == 0 ? MF_CHECKED : 0), CMD_LAYOUT_EDITOR, i18n::tr(L"Editor only\tCtrl+1").c_str());
+    AppendMenuW(viewM, MF_STRING | (layoutMode == 1 ? MF_CHECKED : 0), CMD_LAYOUT_SPLIT, i18n::tr(L"Split\tCtrl+2").c_str());
+    AppendMenuW(viewM, MF_STRING | (layoutMode == 2 ? MF_CHECKED : 0), CMD_LAYOUT_STYLED, i18n::tr(L"Styled\tCtrl+3").c_str());
+    AppendMenuW(viewM, MF_STRING | (showLineNumbers ? MF_CHECKED : 0), CMD_TOGGLE_LINE_NUMBERS, i18n::tr(L"Line numbers").c_str());
+    AppendMenuW(viewM, MF_STRING | (showStatusPosition ? MF_CHECKED : 0), CMD_TOGGLE_STATUS_POSITION, i18n::tr(L"Status bar: line and column").c_str());
+    AppendMenuW(viewM, MF_STRING | (showStatusCounts ? MF_CHECKED : 0), CMD_TOGGLE_STATUS_COUNTS, i18n::tr(L"Status bar: word and character counts").c_str());
+    AppendMenuW(viewM, MF_STRING | (distractionFree ? MF_CHECKED : 0), CMD_DISTRACTION_FREE, i18n::tr(L"Distraction-free mode\tF11").c_str());
+    AppendMenuW(viewM, MF_STRING | (darkMode ? MF_CHECKED : 0), CMD_TOGGLE_DARK_MODE, i18n::tr(L"Dark mode\tCtrl+Shift+M").c_str());
     HMENU dfColorMenu = CreatePopupMenu();
     for (int i = 0; i < kDfColorCount; ++i) {
-        AppendMenuW(dfColorMenu, MF_STRING | (distractionFreeColor == i ? MF_CHECKED : 0), CMD_DF_COLOR_DEFAULT + i, kDfColors[i].name);
+        AppendMenuW(dfColorMenu, MF_STRING | (distractionFreeColor == i ? MF_CHECKED : 0), CMD_DF_COLOR_DEFAULT + i, dfColorName(i).c_str());
     }
-    AppendMenuW(viewM, MF_POPUP, (UINT_PTR)dfColorMenu, L"Distraction-free background");
+    AppendMenuW(viewM, MF_POPUP, (UINT_PTR)dfColorMenu, i18n::tr(L"Distraction-free background").c_str());
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(viewM, CMD_ZOOM_IN, L"Zoom in\tCtrl++");
-    addMenuItem(viewM, CMD_ZOOM_OUT, L"Zoom out\tCtrl+-");
-    addMenuItem(viewM, CMD_ZOOM_RESET, L"Reset zoom\tCtrl+0");
+    addMenuItem(viewM, CMD_ZOOM_IN, i18n::tr(L"Zoom in\tCtrl++").c_str());
+    addMenuItem(viewM, CMD_ZOOM_OUT, i18n::tr(L"Zoom out\tCtrl+-").c_str());
+    addMenuItem(viewM, CMD_ZOOM_RESET, i18n::tr(L"Reset zoom\tCtrl+0").c_str());
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(viewM, MF_STRING | (!sidebarCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_SIDEBAR, L"Show sidebar\tCtrl+Shift+B");
-    AppendMenuW(viewM, MF_STRING | (!listCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_LIST, L"Show note list\tCtrl+Shift+L");
+    AppendMenuW(viewM, MF_STRING | (!sidebarCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_SIDEBAR, i18n::tr(L"Show sidebar\tCtrl+Shift+B").c_str());
+    AppendMenuW(viewM, MF_STRING | (!listCollapsed ? MF_CHECKED : 0), CMD_TOGGLE_LIST, i18n::tr(L"Show note list\tCtrl+Shift+L").c_str());
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(viewM, CMD_FOCUS_SEARCH, L"Search notes\tCtrl+F");
-    addMenuItem(viewM, CMD_FOCUS_EDITOR, L"Focus editor\tCtrl+E");
-    addMenuItem(viewM, CMD_NOTE_PREV, L"Previous note\tAlt+Up");
-    addMenuItem(viewM, CMD_NOTE_NEXT, L"Next note\tAlt+Down");
+    addMenuItem(viewM, CMD_FOCUS_SEARCH, i18n::tr(L"Search notes\tCtrl+F").c_str());
+    addMenuItem(viewM, CMD_FOCUS_EDITOR, i18n::tr(L"Focus editor\tCtrl+E").c_str());
+    addMenuItem(viewM, CMD_NOTE_PREV, i18n::tr(L"Previous note\tAlt+Up").c_str());
+    addMenuItem(viewM, CMD_NOTE_NEXT, i18n::tr(L"Next note\tAlt+Down").c_str());
     AppendMenuW(viewM, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(viewM, MF_STRING | (sortDesc ? MF_CHECKED : 0), CMD_SORT_REVERSE, L"Reverse sort order");
-    addMenuItem(viewM, CMD_MOVE_UP, L"Move note up (custom order)");
-    addMenuItem(viewM, CMD_MOVE_DOWN, L"Move note down (custom order)");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)viewM, L"&View");
+    AppendMenuW(viewM, MF_STRING | (sortDesc ? MF_CHECKED : 0), CMD_SORT_REVERSE, i18n::tr(L"Reverse sort order").c_str());
+    addMenuItem(viewM, CMD_MOVE_UP, i18n::tr(L"Move note up (custom order)").c_str());
+    addMenuItem(viewM, CMD_MOVE_DOWN, i18n::tr(L"Move note down (custom order)").c_str());
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)viewM, i18n::tr(L"&View").c_str());
 
     HMENU nb = CreatePopupMenu();
-    addMenuItem(nb, CMD_NEW_NOTEBOOK, L"New notebook...");
-    addMenuItem(nb, CMD_NEW_TAG, L"New tag...");
+    addMenuItem(nb, CMD_NEW_NOTEBOOK, i18n::tr(L"New notebook...").c_str());
+    addMenuItem(nb, CMD_NEW_TAG, i18n::tr(L"New tag...").c_str());
     AppendMenuW(nb, MF_SEPARATOR, 0, nullptr);
-    addMenuItem(nb, CMD_EMPTY_TRASH, L"Empty Trash...");
-    addMenuItem(nb, CMD_RESOLVE_CONFLICTS, L"Resolve conflicts...");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)nb, L"&Notebook");
+    addMenuItem(nb, CMD_EMPTY_TRASH, i18n::tr(L"Empty Trash...").c_str());
+    addMenuItem(nb, CMD_RESOLVE_CONFLICTS, i18n::tr(L"Resolve conflicts...").c_str());
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)nb, i18n::tr(L"&Notebook").c_str());
 
     HMENU help = CreatePopupMenu();
-    addMenuItem(help, CMD_HELP_CONTENTS, L"JopXP Help\tF1");
-    addMenuItem(help, CMD_HELP_SHORTCUTS, L"Keyboard shortcuts\tCtrl+F1");
-    addMenuItem(help, CMD_ABOUT, L"About JopXP");
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)help, L"&Help");
+    addMenuItem(help, CMD_HELP_CONTENTS, i18n::tr(L"JopXP Help\tF1").c_str());
+    addMenuItem(help, CMD_HELP_SHORTCUTS, i18n::tr(L"Keyboard shortcuts\tCtrl+F1").c_str());
+    addMenuItem(help, CMD_ABOUT, i18n::tr(L"About JopXP").c_str());
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)help, i18n::tr(L"&Help").c_str());
     return menu;
 }
 
@@ -3826,7 +3886,7 @@ void JopApp::showHistory() {
     if (dirty) commitEditor(false);
     if (showHistoryDialog(this, currentNoteId)) {
         refreshAll(true, true);
-        showToast(L"Version restored.");
+        showToast(i18n::tr(L"Version restored."));
     }
 }
 
@@ -3868,60 +3928,8 @@ void JopApp::selectAdjacentNote(int delta) {
 }
 
 void JopApp::showShortcuts() {
-    const wchar_t* text =
-        L"Keyboard shortcuts\n\n"
-        L"Notes and files\n"
-        L"  Ctrl+N            New note\n"
-        L"  Ctrl+Shift+N      New notebook\n"
-        L"  Ctrl+T            New tag\n"
-        L"  Ctrl+S            Save the active note\n"
-        L"  Ctrl+Shift+S      Synchronise now\n"
-        L"  Ctrl+Shift+P      Print the active note\n"
-        L"  Ctrl+Shift+D      Duplicate note\n"
-        L"  Ctrl+Shift+F      Toggle favorite\n"
-        L"  Ctrl+Shift+G      Toggle to-do note\n"
-        L"  Ctrl+Shift+H      Note history\n"
-        L"  Ctrl+Shift+I      Note properties\n"
-        L"  Ctrl+,            Settings\n"
-        L"  Ctrl+Q            Exit JopXP\n\n"
-        L"Views\n"
-        L"  Ctrl+1            Editor only\n"
-        L"  Ctrl+2            Split\n"
-        L"  Ctrl+3            Styled\n"
-        L"  Ctrl++ / Ctrl+=   Zoom in\n"
-        L"  Ctrl+-            Zoom out\n"
-        L"  Ctrl+0            Reset zoom\n"
-        L"  Ctrl+Mouse wheel  Zoom the active view\n"
-        L"  F11               Distraction-free mode\n"
-        L"  F2                Show or hide formatting icons in distraction-free mode\n"
-        L"  Ctrl+Shift+M      Toggle dark mode\n"
-        L"  Esc               Leave distraction-free mode\n"
-        L"  Ctrl+Shift+B      Show or hide the sidebar\n"
-        L"  Ctrl+Shift+L      Show or hide the note list\n"
-        L"  Ctrl+E            Focus the editor\n"
-        L"  Ctrl+F / Ctrl+P   Search notes\n"
-        L"  Alt+Up / Alt+Down Previous or next note\n"
-        L"  Alt+Shift+Up/Down Move note in custom order\n\n"
-        L"Formatting\n"
-        L"  Ctrl+B            Bold\n"
-        L"  Ctrl+I            Italic\n"
-        L"  Ctrl+Shift+X      Strikethrough\n"
-        L"  Ctrl+Shift+C      Inline code snippet\n"
-        L"  Ctrl+Shift+Q      Quote\n"
-        L"  Ctrl+Shift+U      Bulleted list\n"
-        L"  Ctrl+Shift+O      Numbered list\n"
-        L"  Ctrl+Shift+T      To-do checkbox\n"
-        L"  Ctrl+K            Link\n"
-        L"  Ctrl+Shift+A      Attach file\n\n"
-        L"In the editor\n"
-        L"  Tab               Insert two spaces\n"
-        L"  Enter             Open the selected note from the list\n"
-        L"  Delete            Move the selected note to Trash\n"
-        L"  Esc               In search: clear the search\n"
-        L"  F1                Open JopXP Help\n"
-        L"  Ctrl+F1           This list\n\n"
-        L"Tip: right-click a notebook, tag or note for more actions.";
-    MessageBoxW(hwnd, text, L"Keyboard shortcuts", MB_OK | MB_ICONINFORMATION);
+    std::wstring text = i18n::tr(L"Keyboard shortcuts\n\nNotes and files\n  Ctrl+N            New note\n  Ctrl+Shift+N      New notebook\n  Ctrl+T            New tag\n  Ctrl+S            Save the active note\n  Ctrl+Shift+S      Synchronise now\n  Ctrl+Shift+P      Print the active note\n  Ctrl+Shift+D      Duplicate note\n  Ctrl+Shift+F      Toggle favorite\n  Ctrl+Shift+G      Toggle to-do note\n  Ctrl+Shift+H      Note history\n  Ctrl+Shift+I      Note properties\n  Ctrl+,            Settings\n  Ctrl+Q            Exit JopXP\n\nViews\n  Ctrl+1            Editor only\n  Ctrl+2            Split\n  Ctrl+3            Styled\n  Ctrl++ / Ctrl+=   Zoom in\n  Ctrl+-            Zoom out\n  Ctrl+0            Reset zoom\n  Ctrl+Mouse wheel  Zoom the active view\n  F11               Distraction-free mode\n  F2                Show or hide formatting icons in distraction-free mode\n  Ctrl+Shift+M      Toggle dark mode\n  Esc               Leave distraction-free mode\n  Ctrl+Shift+B      Show or hide the sidebar\n  Ctrl+Shift+L      Show or hide the note list\n  Ctrl+E            Focus the editor\n  Ctrl+F / Ctrl+P   Search notes\n  Alt+Up / Alt+Down Previous or next note\n  Alt+Shift+Up/Down Move note in custom order\n\nFormatting\n  Ctrl+B            Bold\n  Ctrl+I            Italic\n  Ctrl+Shift+X      Strikethrough\n  Ctrl+Shift+C      Inline code snippet\n  Ctrl+Shift+Q      Quote\n  Ctrl+Shift+U      Bulleted list\n  Ctrl+Shift+O      Numbered list\n  Ctrl+Shift+T      To-do checkbox\n  Ctrl+K            Link\n  Ctrl+Shift+A      Attach file\n\nIn the editor\n  Tab               Insert two spaces\n  Enter             Open the selected note from the list\n  Delete            Move the selected note to Trash\n  Esc               In search: clear the search\n  F1                Open JopXP Help\n  Ctrl+F1           This list\n\nTip: right-click a notebook, tag or note for more actions.");
+    MessageBoxW(hwnd, text.c_str(), i18n::tr(L"Keyboard shortcuts").c_str(), MB_OK | MB_ICONINFORMATION);
 }
 
 // ============================================================================
@@ -4014,7 +4022,7 @@ void JopApp::formatCodeBlock() {
     CHARRANGE cr = {};
     SendMessageW(editor, EM_EXGETSEL, 0, (LPARAM)&cr);
     int len = std::max(0, (int)(cr.cpMax - cr.cpMin));
-    std::wstring sel = L"code";
+    std::wstring sel = i18n::tr(L"code");
     if (len > 0) {
         sel.resize((size_t)len + 2, L'\0');
         TEXTRANGE tr; tr.chrg = cr; tr.lpstrText = &sel[0];
@@ -4051,9 +4059,10 @@ void JopApp::formatLink() {
         sel.resize((size_t)std::max(got, 0));
     }
     if (sel.empty()) {
-        std::wstring all = L"[link text](https://)";
-        // Select "link text".
-        insertAtSelection(all, 1, 9);
+        std::wstring ph = i18n::tr(L"link text");
+        std::wstring all = L"[" + ph + L"](https://)";
+        // Select the placeholder link text.
+        insertAtSelection(all, 1, (int)ph.size());
     } else {
         std::wstring all = L"[" + sel + L"](https://)";
         int urlStart = 1 + (int)sel.size() + 3;
@@ -4069,13 +4078,16 @@ void JopApp::attachFile() {
     ofn.hwndOwner = hwnd;
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Attach a file to this note";
-    ofn.lpstrFilter = L"All files (*.*)\0*.*\0Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0";
+    std::wstring dlgTitle = i18n::tr(L"Attach a file to this note");
+    ofn.lpstrTitle = dlgTitle.c_str();
+    std::wstring filter = filterPair(i18n::tr(L"All files (*.*)"), L"*.*") +
+                          filterPair(i18n::tr(L"Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)"), L"*.png;*.jpg;*.jpeg;*.gif;*.bmp");
+    ofn.lpstrFilter = filter.c_str();
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (!GetOpenFileNameW(&ofn)) return;
     std::wstring err;
     std::wstring id = store.addResourceFromFile(currentNoteId, file, &err);
-    if (id.empty()) { MessageBoxW(hwnd, err.c_str(), L"Attach file", MB_OK | MB_ICONERROR); return; }
+    if (id.empty()) { MessageBoxW(hwnd, err.c_str(), i18n::tr(L"Attach file").c_str(), MB_OK | MB_ICONERROR); return; }
     std::wstring name = util::baseName(file);
     std::wstring ext = util::extName(file);
     bool image = (ext == L"png" || ext == L"jpg" || ext == L"jpeg" || ext == L"gif" || ext == L"bmp" || ext == L"webp" || ext == L"svg");
@@ -4087,15 +4099,15 @@ void JopApp::attachFile() {
     insertAtSelection(ins, -1, 0);
     handleEditorChange();
     commitEditor(true);
-    showToast(L"Attached " + name);
+    showToast(i18n::trf(L"Attached %s", name.c_str()));
 }
 
 void JopApp::applyToolbarCommand(int cmd) {
     switch (cmd) {
-        case CMD_FORMAT_BOLD: formatWrap(L"**", L"**", L"bold text"); break;
-        case CMD_FORMAT_ITALIC: formatWrap(L"*", L"*", L"italic text"); break;
-        case CMD_FORMAT_STRIKE: formatWrap(L"~~", L"~~", L"struck text"); break;
-        case CMD_FORMAT_CODE: formatWrap(L"`", L"`", L"code"); break;
+        case CMD_FORMAT_BOLD: formatWrap(L"**", L"**", i18n::tr(L"bold text")); break;
+        case CMD_FORMAT_ITALIC: formatWrap(L"*", L"*", i18n::tr(L"italic text")); break;
+        case CMD_FORMAT_STRIKE: formatWrap(L"~~", L"~~", i18n::tr(L"struck text")); break;
+        case CMD_FORMAT_CODE: formatWrap(L"`", L"`", i18n::tr(L"code")); break;
         case CMD_FORMAT_CODE_BLOCK: formatCodeBlock(); break;
         case CMD_FORMAT_QUOTE: formatLinePrefix(L"> "); break;
         case CMD_FORMAT_BULLETS: formatLinePrefix(L"- "); break;
@@ -4144,7 +4156,7 @@ void JopApp::executeCommand(int cmd) {
         case CMD_NEW_NOTE: newNote(); break;
         case CMD_NEW_NOTEBOOK: newNotebook(); break;
         case CMD_NEW_TAG: newTag(); break;
-        case CMD_SAVE: if (commitEditor(true)) showToast(L"Saved.", 1400); break;
+        case CMD_SAVE: if (commitEditor(true)) showToast(i18n::tr(L"Saved."), 1400); break;
         case CMD_SYNC: syncNow(); break;
         case CMD_FOCUS_SEARCH: focusSearch(); break;
         case CMD_FOCUS_EDITOR: if (hasNote && currentNote.deletedTime == 0) SetFocus(editor); break;
@@ -4240,12 +4252,12 @@ void JopApp::switchProfile(const std::wstring& name) {
     std::wstring n = util::trim(name);
     if (n.empty()) return;
     if (util::lower(n) == util::lower(profileName)) return;
-    if (profileRoot.empty()) { showToast(L"No profile folder is set.", 4000); return; }
+    if (profileRoot.empty()) { showToast(i18n::tr(L"No profile folder is set."), 4000); return; }
     if (dirty && hasNote) commitEditor(false);
     std::wstring target = profileRoot;
     if (util::lower(n) != L"default") {
         target = util::joinPath(util::joinPath(profileRoot, L"profiles"), n);
-        if (!util::ensureDir(target)) { MessageBoxW(hwnd, L"Could not create the profile folder.", L"Profiles", MB_OK | MB_ICONERROR); return; }
+        if (!util::ensureDir(target)) { MessageBoxW(hwnd, i18n::tr(L"Could not create the profile folder.").c_str(), i18n::tr(L"Profiles").c_str(), MB_OK | MB_ICONERROR); return; }
     }
     util::writeFileText(util::joinPath(profileRoot, L"profile.txt"), n);
     std::wstring exe = util::joinPath(util::exeDir(), L"JopXP.exe");
@@ -4255,7 +4267,7 @@ void JopApp::switchProfile(const std::wstring& name) {
     std::vector<wchar_t> buf(cmd.begin(), cmd.end());
     buf.push_back(0);
     if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-        MessageBoxW(hwnd, L"Could not start JopXP with the new profile.", L"Profiles", MB_OK | MB_ICONERROR);
+        MessageBoxW(hwnd, i18n::tr(L"Could not start JopXP with the new profile.").c_str(), i18n::tr(L"Profiles").c_str(), MB_OK | MB_ICONERROR);
         return;
     }
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
@@ -4264,13 +4276,13 @@ void JopApp::switchProfile(const std::wstring& name) {
 
 void JopApp::newProfile() {
     std::wstring name;
-    if (!promptText(hwnd, L"New profile", L"Profile name (letters, numbers, spaces, - and _):", L"", name)) return;
+    if (!promptText(hwnd, i18n::tr(L"New profile"), i18n::tr(L"Profile name (letters, numbers, spaces, - and _):"), L"", name)) return;
     name = util::trim(name);
     if (name.empty()) return;
-    if (util::lower(name) == L"default") { MessageBoxW(hwnd, L"\"Default\" is the name of the main profile.", L"New profile", MB_OK | MB_ICONINFORMATION); return; }
+    if (util::lower(name) == L"default") { MessageBoxW(hwnd, i18n::tr(L"\"Default\" is the name of the main profile.").c_str(), i18n::tr(L"New profile").c_str(), MB_OK | MB_ICONINFORMATION); return; }
     for (wchar_t c : name) {
         if (!((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L' ' || c == L'-' || c == L'_')) {
-            MessageBoxW(hwnd, L"Use only letters, numbers, spaces, - and _ in a profile name.", L"New profile", MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(hwnd, i18n::tr(L"Use only letters, numbers, spaces, - and _ in a profile name.").c_str(), i18n::tr(L"New profile").c_str(), MB_OK | MB_ICONINFORMATION);
             return;
         }
     }
@@ -4285,7 +4297,7 @@ void JopApp::showNoteProperties() {
         updateNoteListItem();
         refreshSidebar();
         InvalidateRect(hwnd, nullptr, FALSE);
-        showToast(L"Note properties saved.");
+        showToast(i18n::tr(L"Note properties saved."));
     }
 }
 
@@ -4293,7 +4305,7 @@ void JopApp::resolveConflicts() {
     if (dirty && hasNote) commitEditor(false);
     if (showConflictsDialog(this)) {
         refreshAll(true, true);
-        showToast(L"Conflicts updated.");
+        showToast(i18n::tr(L"Conflicts updated."));
     }
 }
 
@@ -4325,18 +4337,18 @@ void JopApp::checkReminders() {
         ++count;
         if (count <= 6) {
             std::wstring t = util::trim(n.title);
-            if (t.empty()) t = L"(Untitled)";
-            msg += L"- " + t + L"  (due " + fmtLocalDateTime(n.todoDue) + L")\n";
+            if (t.empty()) t = i18n::tr(L"(Untitled)");
+            msg += i18n::trf(L"- %s  (due %s)\n", t.c_str(), fmtLocalDateTime(n.todoDue).c_str());
         }
     }
     if (count == 0) return;
     std::wstring saved = shown + add;
     if (saved.size() > 4000) saved = saved.substr(saved.size() - 3000);
     store.setSetting(L"reminder.shown", saved);
-    std::wstring text = L"To-do reminder\n\n" + msg;
-    if (count > 6) text += util::format(L"... and %d more.\n", count - 6);
-    text += L"\nOpen the note and choose Edit > Note properties to change the due date.";
-    MessageBoxW(hwnd, text.c_str(), L"JopXP reminder", MB_OK | MB_ICONINFORMATION);
+    std::wstring text = i18n::trf(L"To-do reminder\n\n%s", msg.c_str());
+    if (count > 6) text += i18n::trf(L"... and %d more.\n", count - 6);
+    text += i18n::tr(L"\nOpen the note and choose Edit > Note properties to change the due date.");
+    MessageBoxW(hwnd, text.c_str(), i18n::tr(L"JopXP reminder").c_str(), MB_OK | MB_ICONINFORMATION);
 }
 
 void JopApp::moveCurrentNote(int delta) {
@@ -4345,7 +4357,7 @@ void JopApp::moveCurrentNote(int delta) {
     for (size_t i = 0; i < items.size(); ++i) if (items[i].id == currentNoteId) { idx = (int)i; break; }
     if (idx < 0) return;
     int to = idx + delta;
-    if (to < 0 || to >= (int)items.size()) { showToast(delta < 0 ? L"Note is already first." : L"Note is already last.", 1800); return; }
+    if (to < 0 || to >= (int)items.size()) { showToast(delta < 0 ? i18n::tr(L"Note is already first.") : i18n::tr(L"Note is already last."), 1800); return; }
     std::vector<std::wstring> ids;
     ids.reserve(items.size());
     for (const auto& n : items) ids.push_back(n.id);
@@ -4356,30 +4368,30 @@ void JopApp::moveCurrentNote(int delta) {
         store.setSetting(L"ui.sortBy", sortBy);
         store.setIntSetting(L"ui.sortDesc", 0);
     }
-    if (!store.setCustomOrder(ids)) { showToast(L"Could not save the note order.", 4000); return; }
+    if (!store.setCustomOrder(ids)) { showToast(i18n::tr(L"Could not save the note order."), 4000); return; }
     refreshNoteList(false);
-    showToast(L"Custom order saved.");
+    showToast(i18n::tr(L"Custom order saved."));
 }
 
 void JopApp::recordAudioNote() {
     if (!ensureActiveNote()) return;
-    if (currentNote.deletedTime > 0) { showToast(L"Restore the note before editing it.", 3000); return; }
+    if (currentNote.deletedTime > 0) { showToast(i18n::tr(L"Restore the note before editing it."), 3000); return; }
     if (dirty) commitEditor(false);
     std::wstring wav, err;
     if (!showAudioRecorder(hwnd, wav, err)) {
-        if (!err.empty()) MessageBoxW(hwnd, err.c_str(), L"Record audio note", MB_OK | MB_ICONERROR);
+        if (!err.empty()) MessageBoxW(hwnd, err.c_str(), i18n::tr(L"Record audio note").c_str(), MB_OK | MB_ICONERROR);
         return;
     }
     std::wstring addErr;
     std::wstring id = store.addResourceFromFile(currentNoteId, wav, &addErr);
     DeleteFileW(wav.c_str());
-    if (id.empty()) { MessageBoxW(hwnd, addErr.c_str(), L"Record audio note", MB_OK | MB_ICONERROR); return; }
+    if (id.empty()) { MessageBoxW(hwnd, addErr.c_str(), i18n::tr(L"Record audio note").c_str(), MB_OK | MB_ICONERROR); return; }
     SetFocus(editor);
     std::wstring ins = L"[Audio](:/" + id + L")\r\n";
     insertAtSelection(ins, -1, 0);
     handleEditorChange();
     commitEditor(true);
-    showToast(L"Audio note attached.");
+    showToast(i18n::tr(L"Audio note attached."));
 }
 
 void JopApp::ocrCurrentNote() {
@@ -4393,12 +4405,12 @@ void JopApp::ocrCurrentNote() {
         if (util::startsWith(mime, L"image/") || ext == L"png" || ext == L"jpg" || ext == L"jpeg" || ext == L"gif" || ext == L"bmp" || ext == L"tif" || ext == L"tiff")
             images.push_back(r);
     }
-    if (images.empty()) { showToast(L"No image attachments in this note.", 3000); return; }
+    if (images.empty()) { showToast(i18n::tr(L"No image attachments in this note."), 3000); return; }
     wchar_t tpath[MAX_PATH] = {};
     if (!SearchPathW(nullptr, L"tesseract.exe", nullptr, MAX_PATH, tpath, nullptr)) {
         std::wstring local = util::joinPath(util::exeDir(), L"tesseract.exe");
         if (!util::fileExists(local)) {
-            MessageBoxW(hwnd, L"OCR needs Tesseract. Put tesseract.exe next to JopXP.exe or in the PATH, then try again.", L"OCR", MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(hwnd, i18n::tr(L"OCR needs Tesseract. Put tesseract.exe next to JopXP.exe or in the PATH, then try again.").c_str(), i18n::tr(L"OCR").c_str(), MB_OK | MB_ICONINFORMATION);
             return;
         }
         wcscpy(tpath, local.c_str());
@@ -4423,7 +4435,7 @@ void JopApp::ocrCurrentNote() {
             std::vector<wchar_t> cmdbuf(cmd.begin(), cmd.end());
             cmdbuf.push_back(0);
             if (!CreateProcessW(nullptr, cmdbuf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-                lastErr = L"Could not start tesseract.exe.";
+                lastErr = i18n::tr(L"Could not start tesseract.exe.");
                 continue;
             }
             DWORD w = WaitForSingleObject(pi.hProcess, 60000);
@@ -4435,16 +4447,17 @@ void JopApp::ocrCurrentNote() {
                 store.setResourceOcr(images[i].id, util::trim(text));
                 ++done;
             } else {
-                lastErr = L"Tesseract returned no text.";
+                lastErr = i18n::tr(L"Tesseract returned no text.");
             }
             DeleteFileW(outTxt.c_str());
         }
     }
     if (done > 0) {
         refreshNoteList(false);
-        showToast(util::format(L"OCR added text for %d %s.", done, done == 1 ? L"image" : L"images"), 4000);
+        std::wstring noun = done == 1 ? i18n::tr(L"image") : i18n::tr(L"images");
+        showToast(i18n::trf(L"OCR added text for %d %s.", done, noun.c_str()), 4000);
     } else {
-        showToast(lastErr.empty() ? L"OCR found no text." : lastErr, 4500);
+        showToast(lastErr.empty() ? i18n::tr(L"OCR found no text.") : lastErr, 4500);
     }
 }
 
@@ -4458,43 +4471,55 @@ void JopApp::importJexFile() {
     ofn.hwndOwner = hwnd;
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Import Joplin export";
-    ofn.lpstrFilter = L"Joplin export (*.jex)\0*.jex\0All files (*.*)\0*.*\0";
+    std::wstring dlgTitle = i18n::tr(L"Import Joplin export");
+    ofn.lpstrTitle = dlgTitle.c_str();
+    std::wstring filter = filterPair(i18n::tr(L"Joplin export (*.jex)"), L"*.jex") +
+                          filterPair(i18n::tr(L"All files (*.*)"), L"*.*");
+    ofn.lpstrFilter = filter.c_str();
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (!GetOpenFileNameW(&ofn)) return;
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ImportResult r = importJex(store, file);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Import failed.\n\n" + r.error).c_str(), L"Import JEX", MB_OK | MB_ICONERROR); return; }
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Import failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Import JEX").c_str(), MB_OK | MB_ICONERROR); return; }
     refreshAll(true, false);
-    std::wstring msg = util::format(L"Imported %d %s, %d %s, %d %s and %d %s.", r.notes, r.notes == 1 ? L"note" : L"notes", r.folders, r.folders == 1 ? L"notebook" : L"notebooks", r.tags, r.tags == 1 ? L"tag" : L"tags", r.resources, r.resources == 1 ? L"attachment" : L"attachments");
-    if (!r.warnings.empty()) msg += util::format(L"\n%d items were skipped.", (int)r.warnings.size());
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring nFolders = r.folders == 1 ? i18n::tr(L"notebook") : i18n::tr(L"notebooks");
+    std::wstring nTags = r.tags == 1 ? i18n::tr(L"tag") : i18n::tr(L"tags");
+    std::wstring nRes = r.resources == 1 ? i18n::tr(L"attachment") : i18n::tr(L"attachments");
+    std::wstring msg = i18n::trf(L"Imported %d %s, %d %s, %d %s and %d %s.", r.notes, nNotes.c_str(), r.folders, nFolders.c_str(), r.tags, nTags.c_str(), r.resources, nRes.c_str());
+    if (!r.warnings.empty()) msg += i18n::trf(L"\n%d items were skipped.", (int)r.warnings.size());
     showToast(msg, 5500);
 }
 
 void JopApp::importMarkdownFolder() {
     std::wstring dir;
-    if (!ui::folderDialog(hwnd, L"Choose a folder of Markdown files to import", dir)) return;
+    if (!ui::folderDialog(hwnd, i18n::tr(L"Choose a folder of Markdown files to import"), dir)) return;
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ImportResult r = importMarkdownDir(store, dir, util::baseName(dir));
-    if (!r.ok) { MessageBoxW(hwnd, (L"Import failed.\n\n" + r.error).c_str(), L"Import Markdown", MB_OK | MB_ICONERROR); return; }
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Import failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Import Markdown").c_str(), MB_OK | MB_ICONERROR); return; }
     refreshAll(true, false);
-    std::wstring msg = util::format(L"Imported %d %s and %d %s.", r.notes, r.notes == 1 ? L"note" : L"notes", r.folders, r.folders == 1 ? L"notebook" : L"notebooks");
-    if (!r.warnings.empty()) msg += util::format(L"\n%d items were skipped.", (int)r.warnings.size());
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring nFolders = r.folders == 1 ? i18n::tr(L"notebook") : i18n::tr(L"notebooks");
+    std::wstring msg = i18n::trf(L"Imported %d %s and %d %s.", r.notes, nNotes.c_str(), r.folders, nFolders.c_str());
+    if (!r.warnings.empty()) msg += i18n::trf(L"\n%d items were skipped.", (int)r.warnings.size());
     showToast(msg, 5000);
 }
 
 void JopApp::importRawFolder() {
     std::wstring dir;
-    if (!ui::folderDialog(hwnd, L"Choose a Joplin RAW export folder to import", dir)) return;
+    if (!ui::folderDialog(hwnd, i18n::tr(L"Choose a Joplin RAW export folder to import"), dir)) return;
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ImportResult r = importRawDir(store, dir);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Import failed.\n\n" + r.error).c_str(), L"Import RAW", MB_OK | MB_ICONERROR); return; }
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Import failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Import RAW").c_str(), MB_OK | MB_ICONERROR); return; }
     refreshAll(true, false);
-    std::wstring msg = util::format(L"Imported %d %s, %d %s and %d %s.", r.notes, r.notes == 1 ? L"note" : L"notes", r.folders, r.folders == 1 ? L"notebook" : L"notebooks", r.tags, r.tags == 1 ? L"tag" : L"tags");
-    if (!r.warnings.empty()) msg += util::format(L"\n%d items were skipped.", (int)r.warnings.size());
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring nFolders = r.folders == 1 ? i18n::tr(L"notebook") : i18n::tr(L"notebooks");
+    std::wstring nTags = r.tags == 1 ? i18n::tr(L"tag") : i18n::tr(L"tags");
+    std::wstring msg = i18n::trf(L"Imported %d %s, %d %s and %d %s.", r.notes, nNotes.c_str(), r.folders, nFolders.c_str(), r.tags, nTags.c_str());
+    if (!r.warnings.empty()) msg += i18n::trf(L"\n%d items were skipped.", (int)r.warnings.size());
     showToast(msg, 5000);
 }
 
@@ -4504,56 +4529,65 @@ void JopApp::importEnexFile() {
     ofn.hwndOwner = hwnd;
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Import Evernote export";
-    ofn.lpstrFilter = L"Evernote export (*.enex)\0*.enex\0All files (*.*)\0*.*\0";
+    std::wstring dlgTitle = i18n::tr(L"Import Evernote export");
+    ofn.lpstrTitle = dlgTitle.c_str();
+    std::wstring filter = filterPair(i18n::tr(L"Evernote export (*.enex)"), L"*.enex") +
+                          filterPair(i18n::tr(L"All files (*.*)"), L"*.*");
+    ofn.lpstrFilter = filter.c_str();
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (!GetOpenFileNameW(&ofn)) return;
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ImportResult r = importEnex(store, file);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Import failed.\n\n" + r.error).c_str(), L"Import Evernote", MB_OK | MB_ICONERROR); return; }
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Import failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Import Evernote").c_str(), MB_OK | MB_ICONERROR); return; }
     refreshAll(true, false);
-    std::wstring msg = util::format(L"Imported %d %s and %d %s.", r.notes, r.notes == 1 ? L"note" : L"notes", r.resources, r.resources == 1 ? L"attachment" : L"attachments");
-    if (!r.warnings.empty()) msg += util::format(L"\n%d items were skipped.", (int)r.warnings.size());
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring nRes = r.resources == 1 ? i18n::tr(L"attachment") : i18n::tr(L"attachments");
+    std::wstring msg = i18n::trf(L"Imported %d %s and %d %s.", r.notes, nNotes.c_str(), r.resources, nRes.c_str());
+    if (!r.warnings.empty()) msg += i18n::trf(L"\n%d items were skipped.", (int)r.warnings.size());
     showToast(msg, 5500);
 }
 
 void JopApp::importHtmlFolder() {
     std::wstring dir;
-    if (!ui::folderDialog(hwnd, L"Choose a folder of HTML files to import", dir)) return;
+    if (!ui::folderDialog(hwnd, i18n::tr(L"Choose a folder of HTML files to import"), dir)) return;
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ImportResult r = importHtmlFiles(store, dir);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Import failed.\n\n" + r.error).c_str(), L"Import HTML", MB_OK | MB_ICONERROR); return; }
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Import failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Import HTML").c_str(), MB_OK | MB_ICONERROR); return; }
     refreshAll(true, false);
-    std::wstring msg = util::format(L"Imported %d %s.", r.notes, r.notes == 1 ? L"note" : L"notes");
-    if (!r.warnings.empty()) msg += util::format(L"\n%d items were skipped.", (int)r.warnings.size());
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring msg = i18n::trf(L"Imported %d %s.", r.notes, nNotes.c_str());
+    if (!r.warnings.empty()) msg += i18n::trf(L"\n%d items were skipped.", (int)r.warnings.size());
     showToast(msg, 5000);
 }
 
 void JopApp::importTextFolder() {
     std::wstring dir;
-    if (!ui::folderDialog(hwnd, L"Choose a folder of plain text files to import", dir)) return;
+    if (!ui::folderDialog(hwnd, i18n::tr(L"Choose a folder of plain text files to import"), dir)) return;
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ImportResult r = importTextFiles(store, dir);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Import failed.\n\n" + r.error).c_str(), L"Import text", MB_OK | MB_ICONERROR); return; }
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Import failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Import text").c_str(), MB_OK | MB_ICONERROR); return; }
     refreshAll(true, false);
-    std::wstring msg = util::format(L"Imported %d %s.", r.notes, r.notes == 1 ? L"note" : L"notes");
-    if (!r.warnings.empty()) msg += util::format(L"\n%d items were skipped.", (int)r.warnings.size());
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring msg = i18n::trf(L"Imported %d %s.", r.notes, nNotes.c_str());
+    if (!r.warnings.empty()) msg += i18n::trf(L"\n%d items were skipped.", (int)r.warnings.size());
     showToast(msg, 5000);
 }
 
 void JopApp::importNotionFolder() {
     std::wstring dir;
-    if (!ui::folderDialog(hwnd, L"Choose an unzipped Notion export folder", dir)) return;
+    if (!ui::folderDialog(hwnd, i18n::tr(L"Choose an unzipped Notion export folder"), dir)) return;
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ImportResult r = importNotionFiles(store, dir);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Import failed.\n\n" + r.error).c_str(), L"Import Notion", MB_OK | MB_ICONERROR); return; }
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Import failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Import Notion").c_str(), MB_OK | MB_ICONERROR); return; }
     refreshAll(true, false);
-    std::wstring msg = util::format(L"Imported %d %s and %d %s.", r.notes, r.notes == 1 ? L"note" : L"notes", r.folders, r.folders == 1 ? L"notebook" : L"notebooks");
-    if (!r.warnings.empty()) msg += util::format(L"\n%d items were skipped.", (int)r.warnings.size());
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring nFolders = r.folders == 1 ? i18n::tr(L"notebook") : i18n::tr(L"notebooks");
+    std::wstring msg = i18n::trf(L"Imported %d %s and %d %s.", r.notes, nNotes.c_str(), r.folders, nFolders.c_str());
+    if (!r.warnings.empty()) msg += i18n::trf(L"\n%d items were skipped.", (int)r.warnings.size());
     showToast(msg, 5500);
 }
 
@@ -4565,38 +4599,45 @@ void JopApp::exportJexFile() {
     ofn.hwndOwner = hwnd;
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Export Joplin archive";
-    ofn.lpstrFilter = L"Joplin export (*.jex)\0*.jex\0All files (*.*)\0*.*\0";
+    std::wstring dlgTitle = i18n::tr(L"Export Joplin archive");
+    ofn.lpstrTitle = dlgTitle.c_str();
+    std::wstring filter = filterPair(i18n::tr(L"Joplin export (*.jex)"), L"*.jex") +
+                          filterPair(i18n::tr(L"All files (*.*)"), L"*.*");
+    ofn.lpstrFilter = filter.c_str();
     ofn.lpstrDefExt = L"jex";
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (!GetSaveFileNameW(&ofn)) return;
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ExportResult r = exportJex(store, file);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Export failed.\n\n" + r.error).c_str(), L"Export JEX", MB_OK | MB_ICONERROR); return; }
-    showToast(util::format(L"Exported %d %s and %d %s to JEX.", r.notes, r.notes == 1 ? L"note" : L"notes", r.resources, r.resources == 1 ? L"attachment" : L"attachments"), 5000);
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Export failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Export JEX").c_str(), MB_OK | MB_ICONERROR); return; }
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    std::wstring nRes = r.resources == 1 ? i18n::tr(L"attachment") : i18n::tr(L"attachments");
+    showToast(i18n::trf(L"Exported %d %s and %d %s to JEX.", r.notes, nNotes.c_str(), r.resources, nRes.c_str()), 5000);
 }
 
 void JopApp::exportMarkdownFolder() {
     std::wstring base;
-    if (!ui::folderDialog(hwnd, L"Choose where to create the Markdown export folder", base)) return;
+    if (!ui::folderDialog(hwnd, i18n::tr(L"Choose where to create the Markdown export folder"), base)) return;
     std::wstring dir = util::joinPath(base, L"JopXP-Markdown-" + util::timestampForExport());
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ExportResult r = exportMarkdownDir(store, dir);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Export failed.\n\n" + r.error).c_str(), L"Export Markdown", MB_OK | MB_ICONERROR); return; }
-    showToast(util::format(L"Exported %d %s to %s", r.notes, r.notes == 1 ? L"note" : L"notes", dir.c_str()), 6000);
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Export failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Export Markdown").c_str(), MB_OK | MB_ICONERROR); return; }
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    showToast(i18n::trf(L"Exported %d %s to %s", r.notes, nNotes.c_str(), dir.c_str()), 6000);
 }
 
 void JopApp::exportHtmlFolder() {
     std::wstring base;
-    if (!ui::folderDialog(hwnd, L"Choose where to create the HTML export folder", base)) return;
+    if (!ui::folderDialog(hwnd, i18n::tr(L"Choose where to create the HTML export folder"), base)) return;
     std::wstring dir = util::joinPath(base, L"JopXP-HTML-" + util::timestampForExport());
     if (dirty && hasNote) commitEditor(false);
     WaitCursor wait;
     ExportResult r = exportHtmlDir(store, dir);
-    if (!r.ok) { MessageBoxW(hwnd, (L"Export failed.\n\n" + r.error).c_str(), L"Export HTML", MB_OK | MB_ICONERROR); return; }
-    showToast(util::format(L"Exported %d %s to %s", r.notes, r.notes == 1 ? L"note" : L"notes", dir.c_str()), 6000);
+    if (!r.ok) { MessageBoxW(hwnd, i18n::trf(L"Export failed.\n\n%s", r.error.c_str()).c_str(), i18n::tr(L"Export HTML").c_str(), MB_OK | MB_ICONERROR); return; }
+    std::wstring nNotes = r.notes == 1 ? i18n::tr(L"note") : i18n::tr(L"notes");
+    showToast(i18n::trf(L"Exported %d %s to %s", r.notes, nNotes.c_str(), dir.c_str()), 6000);
 }
 
 // ============================================================================
@@ -4615,24 +4656,24 @@ bool JopApp::noteRtfForPage(int contentWidthPx, int fontPt, std::wstring& rtfOut
 }
 
 void JopApp::printCurrentNote() {
-    if (!hasNote) { showToast(L"Open a note first.", 2500); return; }
-    if (currentNote.deletedTime > 0) { showToast(L"Restore the note before printing.", 2500); return; }
+    if (!hasNote) { showToast(i18n::tr(L"Open a note first."), 2500); return; }
+    if (currentNote.deletedTime > 0) { showToast(i18n::tr(L"Restore the note before printing."), 2500); return; }
     std::wstring rtf;
-    if (!noteRtfForPage(1300, previewFontSize * 2, rtf)) { MessageBoxW(hwnd, L"Cannot prepare this note for printing.", L"Print", MB_OK | MB_ICONERROR); return; }
+    if (!noteRtfForPage(1300, previewFontSize * 2, rtf)) { MessageBoxW(hwnd, i18n::tr(L"Cannot prepare this note for printing.").c_str(), i18n::tr(L"Print").c_str(), MB_OK | MB_ICONERROR); return; }
     std::wstring title = util::trim(currentNote.title);
-    if (title.empty()) title = L"Untitled";
+    if (title.empty()) title = i18n::tr(L"Untitled");
     std::wstring err;
     bool done = printpdf::printRtf(hwnd, richEditClass, rtf, title, err,
         [](void* h) { ui::attachRichEditImageStorage((HWND)h); });
-    if (!done && !err.empty()) MessageBoxW(hwnd, (L"Printing failed.\n\n" + err).c_str(), L"Print", MB_OK | MB_ICONERROR);
+    if (!done && !err.empty()) MessageBoxW(hwnd, i18n::trf(L"Printing failed.\n\n%s", err.c_str()).c_str(), i18n::tr(L"Print").c_str(), MB_OK | MB_ICONERROR);
 }
 
 void JopApp::exportPdfCurrentNote() {
-    if (!hasNote) { showToast(L"Open a note first.", 2500); return; }
-    if (currentNote.deletedTime > 0) { showToast(L"Restore the note before exporting.", 2500); return; }
+    if (!hasNote) { showToast(i18n::tr(L"Open a note first."), 2500); return; }
+    if (currentNote.deletedTime > 0) { showToast(i18n::tr(L"Restore the note before exporting."), 2500); return; }
     if (dirty) commitEditor(false);
     std::wstring title = util::trim(currentNote.title);
-    if (title.empty()) title = L"Untitled";
+    if (title.empty()) title = i18n::tr(L"Untitled");
     std::wstring def = ui::sanitizeFileName(title) + L".pdf";
     wchar_t file[MAX_PATH] = {};
     wcsncpy(file, def.c_str(), MAX_PATH - 1);
@@ -4640,24 +4681,27 @@ void JopApp::exportPdfCurrentNote() {
     ofn.hwndOwner = hwnd;
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Export note as PDF";
-    ofn.lpstrFilter = L"PDF document (*.pdf)\0*.pdf\0All files (*.*)\0*.*\0";
+    std::wstring dlgTitle = i18n::tr(L"Export note as PDF");
+    ofn.lpstrTitle = dlgTitle.c_str();
+    std::wstring filter = filterPair(i18n::tr(L"PDF document (*.pdf)"), L"*.pdf") +
+                          filterPair(i18n::tr(L"All files (*.*)"), L"*.*");
+    ofn.lpstrFilter = filter.c_str();
     ofn.lpstrDefExt = L"pdf";
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (!GetSaveFileNameW(&ofn)) return;
     WaitCursor wait;
     std::wstring rtf;
     if (!noteRtfForPage(1300, previewFontSize * 2, rtf)) {
-        MessageBoxW(hwnd, L"Cannot prepare this note for PDF export.", L"Export PDF", MB_OK | MB_ICONERROR);
+        MessageBoxW(hwnd, i18n::tr(L"Cannot prepare this note for PDF export.").c_str(), i18n::tr(L"Export PDF").c_str(), MB_OK | MB_ICONERROR);
         return;
     }
     std::wstring err;
     if (!printpdf::rtfToPdf(richEditClass, rtf, file, title, err,
         [](void* h) { ui::attachRichEditImageStorage((HWND)h); })) {
-        MessageBoxW(hwnd, (L"PDF export failed.\n\n" + err).c_str(), L"Export PDF", MB_OK | MB_ICONERROR);
+        MessageBoxW(hwnd, i18n::trf(L"PDF export failed.\n\n%s", err.c_str()).c_str(), i18n::tr(L"Export PDF").c_str(), MB_OK | MB_ICONERROR);
         return;
     }
-    showToast(L"Exported the note to PDF.", 3000);
+    showToast(i18n::tr(L"Exported the note to PDF."), 3000);
 }
 
 void JopApp::openSettings(bool syncPage, bool* syncRequested, int page) {
@@ -4715,20 +4759,20 @@ void JopApp::setSyncStatusFromStore() {
     std::wstring status = store.getSetting(L"sync.lastStatus", L"");
     syncHasLast = !last.empty();
     syncLastStatus = status;
-    if (syncing) { syncStatusText = syncProgress.empty() ? L"Syncing..." : syncProgress; return; }
-    if (!syncConfigured) { syncStatusText = L"Sync is off - open Settings to set it up"; return; }
+    if (syncing) { syncStatusText = syncProgress.empty() ? i18n::tr(L"Syncing...") : syncProgress; return; }
+    if (!syncConfigured) { syncStatusText = i18n::tr(L"Sync is off - open Settings to set it up"); return; }
     if (status == L"error") {
-        std::wstring err = store.getSetting(L"sync.lastError", L"unknown error");
+        std::wstring err = store.getSetting(L"sync.lastError", i18n::tr(L"unknown error"));
         if (err.size() > 90) err = err.substr(0, 87) + L"...";
-        syncStatusText = L"Sync failed: " + err;
-    } else if (last.empty()) syncStatusText = L"Not synced yet";
-    else syncStatusText = L"Synced " + util::relativeTime(_wtoi64(last.c_str()));
+        syncStatusText = i18n::trf(L"Sync failed: %s", err.c_str());
+    } else if (last.empty()) syncStatusText = i18n::tr(L"Not synced yet");
+    else syncStatusText = i18n::trf(L"Synced %s", util::relativeTime(_wtoi64(last.c_str())).c_str());
 }
 
 void JopApp::syncNow() {
     if (syncing) {
         if (syncCancel) syncCancel->store(true);
-        syncProgress = L"Cancelling sync...";
+        syncProgress = i18n::tr(L"Cancelling sync...");
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
@@ -4744,27 +4788,27 @@ void JopApp::syncNow() {
     }
     std::wstring target = util::lower(util::trim(cfg.target));
     if (target == L"webdav" && cfg.url.empty()) {
-        MessageBoxW(hwnd, L"Enter the WebDAV URL in Settings before syncing.", L"Sync", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(hwnd, i18n::tr(L"Enter the WebDAV URL in Settings before syncing.").c_str(), i18n::tr(L"Sync").c_str(), MB_OK | MB_ICONINFORMATION);
         return;
     }
     if ((target == L"joplinserver" || target == L"joplincloud") && (cfg.url.empty() || cfg.username.empty())) {
-        MessageBoxW(hwnd, L"Enter the Joplin Server URL and email in Settings before syncing.", L"Sync", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(hwnd, i18n::tr(L"Enter the Joplin Server URL and email in Settings before syncing.").c_str(), i18n::tr(L"Sync").c_str(), MB_OK | MB_ICONINFORMATION);
         return;
     }
     if (target == L"folder" && cfg.folderPath.empty()) {
-        MessageBoxW(hwnd, L"Choose a sync folder in Settings before syncing.", L"Sync", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(hwnd, i18n::tr(L"Choose a sync folder in Settings before syncing.").c_str(), i18n::tr(L"Sync").c_str(), MB_OK | MB_ICONINFORMATION);
         return;
     }
     if ((target == L"s3" || target == L"amazon_s3") && (cfg.s3Bucket.empty() || cfg.s3AccessKey.empty() || cfg.s3SecretKey.empty())) {
-        MessageBoxW(hwnd, L"Enter the S3 bucket, access key and secret key in Settings before syncing.", L"Sync", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(hwnd, i18n::tr(L"Enter the S3 bucket, access key and secret key in Settings before syncing.").c_str(), i18n::tr(L"Sync").c_str(), MB_OK | MB_ICONINFORMATION);
         return;
     }
     if (target == L"dropbox" && (cfg.dropboxAppKey.empty() || cfg.dropboxAppSecret.empty() || cfg.dropboxRefreshToken.empty())) {
-        MessageBoxW(hwnd, L"Enter the Dropbox app key, app secret and refresh token in Settings before syncing.", L"Sync", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(hwnd, i18n::tr(L"Enter the Dropbox app key, app secret and refresh token in Settings before syncing.").c_str(), i18n::tr(L"Sync").c_str(), MB_OK | MB_ICONINFORMATION);
         return;
     }
     if (target == L"onedrive" && (cfg.oneDriveClientId.empty() || cfg.oneDriveRefreshToken.empty())) {
-        MessageBoxW(hwnd, L"Enter the OneDrive client ID and refresh token in Settings before syncing.", L"Sync", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(hwnd, i18n::tr(L"Enter the OneDrive client ID and refresh token in Settings before syncing.").c_str(), i18n::tr(L"Sync").c_str(), MB_OK | MB_ICONINFORMATION);
         return;
     }
     if (!backupBeforeSync()) return;
@@ -4775,7 +4819,7 @@ void JopApp::startSyncThread(const SyncConfig& cfg) {
     if (syncing) return;
     if (syncThread.joinable()) syncThread.join();
     syncing = true;
-    syncProgress = L"Starting sync...";
+    syncProgress = i18n::tr(L"Starting sync...");
     syncCancel = std::make_shared<std::atomic<bool>>(false);
     setSyncStatusFromStore();
     InvalidateRect(hwnd, nullptr, FALSE);
@@ -4798,14 +4842,14 @@ void JopApp::startSyncThread(const SyncConfig& cfg) {
             std::wstring openErr;
             if (!syncStore.open(dataDir, &openErr)) {
                 res->ok = false;
-                res->error = L"Cannot open the note database for sync: " + openErr;
+                res->error = i18n::trf(L"Cannot open the note database for sync: %s", openErr.c_str());
             } else {
                 *res = syncWithTarget(syncStore, cfg, cb);
                 syncStore.close();
             }
         } catch (...) {
             res->ok = false;
-            res->error = L"Unexpected error during sync.";
+            res->error = i18n::tr(L"Unexpected error during sync.");
         }
         if (!PostMessageW(target, WM_APP_SYNC_DONE, 0, (LPARAM)res)) delete res;
     });
@@ -4829,19 +4873,19 @@ void JopApp::finishSync(SyncResult* res) {
             store.setSetting(L"sync.lastError", L"");
             util::logLine(L"Sync done: " + result->summary());
             refreshAll(true, false);
-            showToast(L"Sync complete. " + result->summary(), 5000);
+            showToast(i18n::trf(L"Sync complete. %s", result->summary().c_str()), 5000);
         } else if (result->cancelled) {
             store.setSetting(L"sync.lastStatus", store.getSetting(L"sync.last", L"").empty() ? L"" : L"ok");
-            showToast(L"Sync cancelled.", 3000);
+            showToast(i18n::tr(L"Sync cancelled."), 3000);
         } else {
             store.setSetting(L"sync.lastStatus", L"error");
             store.setSetting(L"sync.lastError", result->error);
             util::logLine(L"Sync failed: " + result->error);
             setSyncStatusFromStore();
             InvalidateRect(hwnd, nullptr, FALSE);
-            std::wstring msg = L"Synchronisation failed.\n\n" + result->error;
+            std::wstring msg = i18n::trf(L"Synchronisation failed.\n\n%s", result->error.c_str());
             if (result->summary().size() > 0) msg += L"\n\n" + result->summary();
-            MessageBoxW(hwnd, msg.c_str(), L"Sync", MB_OK | MB_ICONERROR);
+            MessageBoxW(hwnd, msg.c_str(), i18n::tr(L"Sync").c_str(), MB_OK | MB_ICONERROR);
             return;
         }
     }

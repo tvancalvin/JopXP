@@ -303,6 +303,8 @@ struct JopApp {
     void loadFonts();
     void unloadFonts();
     void loadSettings();
+    void loadLanguage();
+    void applyLanguage();
     void applyFonts();
     void zoomView(int step);
     void applySettings();

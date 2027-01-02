@@ -77,20 +77,25 @@ std::string narrow(const std::wstring& s) {
     return out;
 }
 
-std::wstring format(const wchar_t* fmt, ...) {
+std::wstring vformat(const wchar_t* fmt, va_list args) {
     wchar_t buf[2048];
-    va_list ap;
-    va_start(ap, fmt);
 #ifdef _WIN32
-    int n = _vsnwprintf(buf, 2047, fmt, ap);
+    int n = _vsnwprintf(buf, 2047, fmt, args);
 #else
-    int n = vswprintf(buf, 2047, fmt, ap);
+    int n = vswprintf(buf, 2047, fmt, args);
 #endif
-    va_end(ap);
     if (n < 0) n = 2047;
     if (n > 2047) n = 2047;
     buf[n] = 0;
     return std::wstring(buf, (size_t)n);
+}
+
+std::wstring format(const wchar_t* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    std::wstring out = vformat(fmt, ap);
+    va_end(ap);
+    return out;
 }
 
 std::string formatA(const char* fmt, ...) {

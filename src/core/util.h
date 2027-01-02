@@ -5,6 +5,7 @@
 
 #include <string>
 #include <vector>
+#include <cstdarg>
 #include <cstdint>
 
 namespace util {
@@ -12,6 +13,7 @@ namespace util {
 // ---- Portable helpers (src/core/util.cpp) ----------------------------------
 std::wstring widen(const std::string& s);
 std::string narrow(const std::wstring& s);
+std::wstring vformat(const wchar_t* fmt, va_list args);
 std::wstring format(const wchar_t* fmt, ...);
 std::string formatA(const char* fmt, ...);
 

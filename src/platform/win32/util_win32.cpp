@@ -1,5 +1,6 @@
 // JopXP - Win32 implementation of the platform services used by the core.
 #include "core/util.h"
+#include "core/i18n.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <wincrypt.h>
@@ -85,15 +86,36 @@ static void msToLocalSystemTime(int64_t ms, SYSTEMTIME& st) {
     if (!FileTimeToLocalFileTime(&ft, &lft) || !FileTimeToSystemTime(&lft, &st)) GetLocalTime(&st);
 }
 
-static const wchar_t* kMonths[12] = { L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun", L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec" };
+static std::wstring monthName(int month) {
+    switch (month) {
+        case 1: return i18n::tr(L"Jan");
+        case 2: return i18n::tr(L"Feb");
+        case 3: return i18n::tr(L"Mar");
+        case 4: return i18n::tr(L"Apr");
+        case 5: return i18n::tr(L"May");
+        case 6: return i18n::tr(L"Jun");
+        case 7: return i18n::tr(L"Jul");
+        case 8: return i18n::tr(L"Aug");
+        case 9: return i18n::tr(L"Sep");
+        case 10: return i18n::tr(L"Oct");
+        case 11: return i18n::tr(L"Nov");
+        case 12: return i18n::tr(L"Dec");
+        default: return L"???";
+    }
+}
 
 std::wstring formatDateTime(int64_t ms, bool withTime, bool withYear) {
     if (ms <= 0) return L"";
     SYSTEMTIME st;
     msToLocalSystemTime(ms, st);
-    const wchar_t* mon = (st.wMonth >= 1 && st.wMonth <= 12) ? kMonths[st.wMonth - 1] : L"???";
-    std::wstring out = withYear ? format(L"%s %d, %d", mon, st.wDay, st.wYear)
-                                : format(L"%s %d", mon, st.wDay);
+    std::wstring mon = monthName(st.wMonth);
+    std::wstring lang = i18n::current();
+    bool dayFirst = lang == L"es" || lang == L"fr";
+    std::wstring out;
+    if (dayFirst) out = withYear ? format(L"%d %s %d", st.wDay, mon.c_str(), st.wYear)
+                                 : format(L"%d %s", st.wDay, mon.c_str());
+    else out = withYear ? format(L"%s %d, %d", mon.c_str(), st.wDay, st.wYear)
+                        : format(L"%s %d", mon.c_str(), st.wDay);
     if (withTime) out += format(L", %02d:%02d", st.wHour, st.wMinute);
     return out;
 }
@@ -103,11 +125,11 @@ std::wstring relativeTime(int64_t ms) {
     int64_t diff = nowMs() - ms;
     if (diff < 0) diff = 0;
     const int64_t minute = 60000, hour = 3600000, day = 86400000;
-    if (diff < minute) return L"Just now";
-    if (diff < hour) return format(L"%d min ago", (int)(diff / minute));
-    if (diff < day) return format(L"%d h ago", (int)(diff / hour));
-    if (diff < 2 * day) return L"Yesterday";
-    if (diff < 7 * day) return format(L"%d days ago", (int)(diff / day));
+    if (diff < minute) return i18n::tr(L"Just now");
+    if (diff < hour) return i18n::trf(L"%d min ago", (int)(diff / minute));
+    if (diff < day) return i18n::trf(L"%d h ago", (int)(diff / hour));
+    if (diff < 2 * day) return i18n::tr(L"Yesterday");
+    if (diff < 7 * day) return i18n::trf(L"%d days ago", (int)(diff / day));
     SYSTEMTIME now, st;
     GetLocalTime(&now);
     msToLocalSystemTime(ms, st);

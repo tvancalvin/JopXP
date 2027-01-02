@@ -69,6 +69,7 @@ To build from source on Linux:
 - `python3` and `wine` for the tests
 - `poppler-utils` for the PDF checks (`pdfinfo`, `pdftoppm`)
 - NSIS to build the Windows setup EXE (`nsis` on Debian or Ubuntu; `mingw32-nsis` and `mingw-nsis-base` on Fedora)
+- `zip` and `unzip` for release packaging checks
 
 On Debian or Ubuntu:
 
@@ -84,7 +85,7 @@ Run the build script from the project folder:
 bash scripts/build.sh
 ```
 
-The result is `dist/JopXP.exe`, a 32-bit Windows executable for Windows XP and later. The build compiles SQLite, md4c, the resources and all C++ sources, and uses `-Wall -Wextra`. Keep `dist/JopXP.chm` next to `JopXP.exe` so **Help > JopXP Help** and `F1` can open the Windows help file.
+The result is `dist/JopXP.exe`, a 32-bit Windows executable for Windows XP and later. The build compiles SQLite, md4c, the resources and all C++ sources, and uses `-Wall -Wextra`. It also copies the localization files to `dist/lang/`. Keep `dist/JopXP.chm` next to `JopXP.exe` so **Help > JopXP Help** and `F1` can open the Windows help file, and keep the `lang` folder next to `JopXP.exe` for translations.
 
 To force a full rebuild:
 
@@ -100,7 +101,7 @@ To build the Windows setup EXE, run NSIS from the project folder:
 makensis scripts/JopXP.nsi
 ```
 
-This creates `dist/JopXP-0.3.6-beta-Setup.exe`. It installs `JopXP.exe`, `JopXP.chm`, and `README.md` into Program Files, adds Start Menu and desktop shortcuts, and includes an uninstaller. Build the app first so `dist/JopXP.exe` and `dist/JopXP.chm` exist.
+This creates `dist/JopXP-0.3.6-beta-Setup.exe`. It installs `JopXP.exe`, `JopXP.chm`, `README.md` and the `lang` localization files into Program Files, adds Start Menu and desktop shortcuts, and includes an uninstaller. Build the app first so `dist/JopXP.exe`, `dist/JopXP.chm` and `dist/lang/*.ini` exist.
 
 To build and check the release files without changing git or GitHub:
 
@@ -147,6 +148,9 @@ python3 tests/test_status_bar.py
 # Hidden theme shortcut/menu state, hidden preview save, sidebar refresh, update backup
 python3 tests/test_ui_behaviors.py
 
+# Localization files, loader fallback, live language switch and restart persistence
+python3 tests/test_i18n.py
+
 # Core regression tests for review fixes
 python3 tests/test_review_fixes.py
 
@@ -165,7 +169,7 @@ Markdown and rich-text tests:
 ```bash
 i686-w64-mingw32-g++ -municode -O2 -std=gnu++17 -DUNICODE -D_UNICODE \
   -DWINVER=0x0501 -D_WIN32_WINNT=0x0501 -Isrc tests/test_markdown_win.cpp \
-  build/obj/markdown.o build/obj/util.o build/obj/util_win32.o build/obj/md4c.o \
+  build/obj/markdown.o build/obj/util.o build/obj/util_win32.o build/obj/i18n.o build/obj/md4c.o \
   build/obj/md4c-html.o build/obj/entity.o -o build/test_markdown.exe \
   -lgdiplus -lole32 -luuid -lgdi32 -luser32 -lcrypt32 -ladvapi32 -lshell32 \
   -static -static-libgcc -static-libstdc++
@@ -178,7 +182,7 @@ Import/export tests need the interop harness:
 i686-w64-mingw32-g++ -O2 -std=gnu++17 -DUNICODE -D_UNICODE \
   -DWINVER=0x0501 -D_WIN32_WINNT=0x0501 -Isrc tests/interop_harness.cpp \
   build/obj/interop.o build/obj/db.o build/obj/json.o build/obj/crypto.o \
-  build/obj/util.o build/obj/util_win32.o build/obj/http_winhttp.o \
+  build/obj/util.o build/obj/util_win32.o build/obj/i18n.o build/obj/http_winhttp.o \
   build/obj/markdown.o build/obj/md4c.o build/obj/md4c-html.o \
   build/obj/entity.o build/obj/sqlite3.o -o build/interop_harness.exe \
   -lgdiplus -lole32 -luuid -lcrypt32 -ladvapi32 -lshell32 -lwinhttp \
@@ -204,6 +208,7 @@ The first start creates a sample notebook and notes.
 - **Layout:** use **View**, the buttons above the editor, or `Ctrl+1`, `Ctrl+2` and `Ctrl+3` to switch between **Editor only**, **Split** and **Styled**. Use **View > Zoom in / Zoom out / Reset zoom**, `Ctrl++` / `Ctrl+-` / `Ctrl+0`, or `Ctrl+Mouse wheel` to zoom the active view. Use **View > Dark mode** or `Ctrl+Shift+M` to switch between the light and dark themes.
 - **Line numbers:** line numbers are on by default in the editor. Use **View > Line numbers** or the **Appearance** page in Settings to show or hide them. JopXP remembers this setting.
 - **Status bar:** the status bar shows the cursor line and column position, word and character counts, and notebook totals. Use **View > Status bar: line and column** or **View > Status bar: word and character counts**, or the **Appearance** page in Settings, to show or hide each option. Character counts exclude line breaks. JopXP remembers both settings.
+- **Language:** English, Spanish and French are included. Open **File > Settings... > General** and choose a language in the **Language** list. The change applies immediately and is remembered. Translation files are in the `lang` folder next to `JopXP.exe` (`en.ini`, `es.ini`, `fr.ini`). If a file is missing, JopXP shows English. The Windows help file is English only.
 - **Styled view:** edit the Markdown source with visual styling. Headings are larger, and bold, italic, strikethrough, code, quotes, links and list markers are styled. The saved text is always plain Markdown.
 - **Distraction-free mode:** press `F11` to fill the screen with the note title and current view, with no menus or panels. Press `F2` or right-click to show or hide the formatting icons. Use **View > Distraction-free background** to choose a soft color around the edit surface. Press `F11` or `Esc` to return.
 - **Resize and collapse panels:** drag the right edge of the notebooks panel or the note list to change its width. JopXP remembers the widths. Click the small arrow at the top right of a panel or press `Ctrl+Shift+B` / `Ctrl+Shift+L` to collapse or show it.
@@ -255,6 +260,7 @@ Use **File > Profile** to create or switch profiles.
 
 ## Project layout
 
+- `lang/` — localization files for English (`en.ini`), Spanish (`es.ini`) and French (`fr.ini`)
 - `src/core/` — portable core: SQLite store, Markdown, sync, crypto, import/export, utilities (no Windows headers)
 - `src/platform/win32/` — Win32 services for the core and UI: files, random bytes, clock, HTTP (WinHTTP), folder picker, print/PDF
 - `src/platform/printpdf.h` — platform print/PDF interface

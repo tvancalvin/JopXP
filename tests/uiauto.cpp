@@ -322,6 +322,15 @@ int wmain(int argc, wchar_t** argv) {
         printf("wcombosel ok\n");
         return 0;
     }
+    if (cmd == L"wcomboget" && argc >= 4) {
+        HWND dlg = parseHwnd(argv[2]);
+        HWND c = GetDlgItem(dlg, _wtoi(argv[3]));
+        if (!c) { printf("control not found\n"); return 1; }
+        int count = (int)SendMessageW(c, CB_GETCOUNT, 0, 0);
+        int sel = (int)SendMessageW(c, CB_GETCURSEL, 0, 0);
+        printf("count=%d sel=%d\n", count, sel);
+        return 0;
+    }
     if (cmd == L"wmsg" && argc >= 4) {
         HWND dlg = parseHwnd(argv[2]);
         int id = _wtoi(argv[3]);

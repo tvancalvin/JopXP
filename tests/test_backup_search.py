@@ -30,7 +30,7 @@ def main():
         'i686-w64-mingw32-g++', '-municode', '-O2', '-std=gnu++17',
         '-DUNICODE', '-D_UNICODE', '-DWINVER=0x0501', '-D_WIN32_WINNT=0x0501',
         '-Isrc', 'tests/test_store_win.cpp',
-        os.path.join(OBJ, 'db.o'), os.path.join(OBJ, 'util.o'), os.path.join(OBJ, 'util_win32.o'), os.path.join(OBJ, 'sqlite3.o'),
+        os.path.join(OBJ, 'db.o'), os.path.join(OBJ, 'util.o'), os.path.join(OBJ, 'util_win32.o'), os.path.join(OBJ, 'i18n.o'), os.path.join(OBJ, 'sqlite3.o'),
         '-o', EXE,
         '-lole32', '-luuid', '-lgdi32', '-luser32', '-lcrypt32', '-ladvapi32',
         '-lshell32', '-lshlwapi',

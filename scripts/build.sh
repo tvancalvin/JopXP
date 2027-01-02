@@ -38,7 +38,7 @@ compile_c third_party/md4c/md4c.c "$OBJ/md4c.o" -O2 -Ithird_party/md4c
 compile_c third_party/md4c/md4c-html.c "$OBJ/md4c-html.o" -O2 -Ithird_party/md4c
 compile_c third_party/md4c/entity.c "$OBJ/entity.o" -O2 -Ithird_party/md4c
 # Core objects (portable, no Windows UI headers).
-for f in util db markdown json crypto sync interop; do
+for f in util db markdown json crypto sync interop i18n; do
     compile_cxx "src/core/$f.cpp" "$OBJ/$f.o"
 done
 # Platform objects (Win32 services used by the core and UI).
@@ -60,10 +60,12 @@ echo "LINK dist/JopXP.exe"
     -Wl,--major-os-version,5,--minor-os-version,1 \
     -o dist/JopXP.exe \
     "$OBJ/main.o" "$OBJ/ui.o" "$OBJ/dialogs.o" \
-    "$OBJ/util.o" "$OBJ/db.o" "$OBJ/markdown.o" "$OBJ/json.o" "$OBJ/crypto.o" "$OBJ/sync.o" "$OBJ/interop.o" \
+    "$OBJ/util.o" "$OBJ/db.o" "$OBJ/markdown.o" "$OBJ/json.o" "$OBJ/crypto.o" "$OBJ/sync.o" "$OBJ/interop.o" "$OBJ/i18n.o" \
     "$OBJ/util_win32.o" "$OBJ/http_winhttp.o" "$OBJ/printpdf.o" "$OBJ/folder_dialog.o" \
     "$OBJ/sqlite3.o" "$OBJ/md4c.o" "$OBJ/md4c-html.o" "$OBJ/entity.o" "$OBJ/app.o" \
     -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lole32 -luuid -lgdiplus -lwinhttp -ladvapi32 -lcrypt32 -lgdi32 -luser32 -lwinmm -lkernel32
+mkdir -p dist/lang
+cp -f lang/*.ini dist/lang/
 file dist/JopXP.exe
 ls -la dist/JopXP.exe
 if [ -f help/JopXP.chm ]; then cp -f help/JopXP.chm dist/JopXP.chm; fi

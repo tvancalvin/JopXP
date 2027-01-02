@@ -92,6 +92,7 @@ if [ "$PREPARE" -eq 0 ]; then
 fi
 
 command -v zip >/dev/null 2>&1 || fail "zip is not installed"
+command -v unzip >/dev/null 2>&1 || fail "unzip is not installed"
 
 MAKENSIS_BIN="${MAKENSIS:-}"
 if [ -z "$MAKENSIS_BIN" ]; then
@@ -109,6 +110,9 @@ echo "==> Building JopXP"
 bash scripts/build.sh
 [ -f "$EXE" ] || fail "missing $EXE after build"
 [ -f "$CHM" ] || fail "missing $CHM after build (build the help file first)"
+for lang in en es fr; do
+    [ -f "dist/lang/$lang.ini" ] || fail "missing dist/lang/$lang.ini after build"
+done
 
 echo "==> Building setup EXE"
 "$MAKENSIS_BIN" scripts/JopXP.nsi
@@ -116,8 +120,12 @@ echo "==> Building setup EXE"
 
 echo "==> Building ZIP"
 rm -f "$ZIP"
-zip -9 -j "$ZIP" "$EXE" "$CHM" README.md
+( cd dist && zip -9 -r "$ROOT/$ZIP" JopXP.exe JopXP.chm lang )
+zip -9 -j "$ZIP" README.md
 [ -f "$ZIP" ] || fail "missing $ZIP after zip"
+for zf in JopXP.exe JopXP.chm README.md lang/en.ini lang/es.ini lang/fr.ini; do
+    unzip -Z1 "$ZIP" | grep -qx "$zf" || fail "$ZIP is missing $zf"
+done
 ls -l "$SETUP" "$ZIP"
 
 echo "==> Running release setup/uninstaller check"

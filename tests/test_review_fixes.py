@@ -327,7 +327,7 @@ def winpath(path):
 
 
 def ensure_objects():
-    needed = ["db.o", "crypto.o", "json.o", "markdown.o", "util.o", "util_win32.o",
+    needed = ["db.o", "crypto.o", "json.o", "markdown.o", "util.o", "util_win32.o", "i18n.o",
               "sqlite3.o", "md4c.o", "md4c-html.o", "entity.o"]
     if all((OBJ / name).exists() for name in needed):
         return
@@ -346,7 +346,7 @@ def main():
         data = tmp / "data"
         data.mkdir()
         src.write_text(HELPER_SRC, encoding="utf-8")
-        objs = ["db.o", "crypto.o", "json.o", "markdown.o", "util.o", "util_win32.o",
+        objs = ["db.o", "crypto.o", "json.o", "markdown.o", "util.o", "util_win32.o", "i18n.o",
                 "sqlite3.o", "md4c.o", "md4c-html.o", "entity.o"]
         link = [
             "i686-w64-mingw32-g++", "-O2", "-std=gnu++17",

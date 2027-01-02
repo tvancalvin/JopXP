@@ -1,5 +1,6 @@
 // JopXP - WinMain, main window procedure and message loop
 #include "ui.h"
+#include "core/i18n.h"
 #include "core/markdown.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -52,8 +53,8 @@ void openPreviewLink(JopApp* app, LPARAM lp) {
         if (path.empty() || !util::fileExists(path)) return;
         std::wstring ext = util::extName(path);
         if (isExecutableExt(ext)) {
-            std::wstring msg = L"This attachment can run a program on your computer.\n\nOpen \"" + util::baseName(path) + L"\" anyway?";
-            if (MessageBoxW(app->hwnd, msg.c_str(), L"Open attachment", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+            std::wstring msg = i18n::trf(L"This attachment can run a program on your computer.\n\nOpen \"%s\" anyway?", util::baseName(path).c_str());
+            if (MessageBoxW(app->hwnd, msg.c_str(), i18n::tr(L"Open attachment").c_str(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
         }
         ShellExecuteW(app->hwnd, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
@@ -478,7 +479,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int) {
     Gdiplus::GdiplusStartupInput gsi;
     ULONG_PTR gdiToken = 0;
     if (Gdiplus::GdiplusStartup(&gdiToken, &gsi, nullptr) != Gdiplus::Ok) {
-        MessageBoxW(nullptr, L"Could not start the graphics library.", L"JopXP", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, i18n::tr(L"Could not start the graphics library.").c_str(), L"JopXP", MB_OK | MB_ICONERROR);
         OleUninitialize();
         return 1;
     }
@@ -492,7 +493,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int) {
     wc.lpfnWndProc = MainWndProc;
     wc.lpszClassName = L"JopXPMain";
     if (!RegisterClassExW(&wc)) {
-        MessageBoxW(nullptr, L"Could not register the JopXP window class.", L"JopXP", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, i18n::tr(L"Could not register the JopXP window class.").c_str(), L"JopXP", MB_OK | MB_ICONERROR);
         Gdiplus::GdiplusShutdown(gdiToken);
         OleUninitialize();
         return 1;
@@ -514,7 +515,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int) {
     app.profileName = profileName;
     std::wstring err;
     if (!app.init(hInst, dataDir, &err)) {
-        std::wstring msg = L"JopXP could not start.\n\n" + err + L"\n\nData folder: " + dataDir;
+        std::wstring msg = i18n::trf(L"JopXP could not start.\n\n%s\n\nData folder: %s", err.c_str(), dataDir.c_str());
         MessageBoxW(nullptr, msg.c_str(), L"JopXP", MB_OK | MB_ICONERROR);
         app.shutdown();
         Gdiplus::GdiplusShutdown(gdiToken);
