@@ -44,6 +44,22 @@ JopXP is a native 32-bit notes app for Windows XP, Vista and 7. It stores notes 
 | --- | --- | --- |
 | ![JopXP on ReactOS](screenshots/jopxp-reactos.png) | ![JopXP on Windows XP](screenshots/jopxp-windows-xp.png) | ![JopXP on LiberNT](screenshots/jopxp-libernt.png) |
 
+### ReactOS edit views (1920x1080)
+
+| Editor only | Split | Styled |
+| --- | --- | --- |
+| ![Editor only on ReactOS at 1920x1080](screenshots/jopxp-reactos-editor-1080p.png) | ![Split view on ReactOS at 1920x1080](screenshots/jopxp-reactos-split-1080p.png) | ![Styled view on ReactOS at 1920x1080](screenshots/jopxp-reactos-styled-1080p.png) |
+
+![Distraction-free mode on ReactOS at 1920x1080](screenshots/jopxp-reactos-fullscreen-1080p.png)
+
+### ReactOS at 800x600
+
+| Editor only | Split | Styled |
+| --- | --- | --- |
+| ![Editor only on ReactOS at 800x600](screenshots/jopxp-reactos-editor-800x600.png) | ![Split view on ReactOS at 800x600](screenshots/jopxp-reactos-split-800x600.png) | ![Styled view on ReactOS at 800x600](screenshots/jopxp-reactos-styled-800x600.png) |
+
+![Distraction-free mode on ReactOS at 800x600](screenshots/jopxp-reactos-fullscreen-800x600.png)
+
 ## Requirements
 
 To build from source on Linux:
