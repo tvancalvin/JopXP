@@ -435,6 +435,31 @@ def test_typing_pause_keeps_earlier_styles(app):
     assert_heading_style(rtf, "# Later")
 
 
+def test_partial_restyle_multiline_and_heading_enter(app):
+    # A multi-line paste must restyle all changed lines, not only the last one.
+    app.set_body("base")
+    app.u("sel", 0, 0)
+    app.u("setclip", "# Pasted\nplain")
+    app.focus_key("ctrl+v")
+    time.sleep(0.4)
+    assert app.text() == "# Pasted\nplainbase", app.text()
+    rtf = app.rtf()
+    assert_heading_style(rtf, "# Pasted")
+    assert_plain_style(rtf, "plainbase")
+
+    # Enter in the middle of a heading must restyle the split-off line as plain.
+    app.set_body("# Heading\nplain")
+    assert_heading_style(app.rtf(), "# Heading")
+    app.u("sel", 6, 6)
+    app.focus_key("enter")
+    time.sleep(0.4)
+    assert app.text() == "# Head\ning\nplain", app.text()
+    rtf = app.rtf()
+    assert_heading_style(rtf, "# Head")
+    assert_plain_style(rtf, "ing")
+    assert_plain_style(rtf, "plain")
+
+
 def test_code_fence_widens_restyle(app):
     app.set_body("# Heading\nplain tail")
     assert_heading_style(app.rtf(), "# Heading")
@@ -569,6 +594,7 @@ def main():
         tests = [
             ("undo/redo typed text", test_undo_redo),
             ("typing pause keeps earlier styles", test_typing_pause_keeps_earlier_styles),
+            ("partial restyle handles multi-line paste and heading Enter", test_partial_restyle_multiline_and_heading_enter),
             ("code fence widens restyle", test_code_fence_widens_restyle),
             ("one-step undo for formatting and paste", test_undo_grouping_formatting_and_paste),
             ("long note load, edit, style, save", test_large_note),

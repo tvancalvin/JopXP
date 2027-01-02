@@ -383,6 +383,96 @@ int wmain(int argc, wchar_t** argv) {
         printf("cmd %d %s_ms=%.3f\n", id, withPaint ? "paint" : "action", ms);
         return 0;
     }
+    if (cmd == L"cmdpaintreal" && argc >= 3) {
+        int id = _wtoi(argv[2]);
+        LARGE_INTEGER f = {}, a = {}, b = {}, c = {}, d = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        SendMessageW(main, WM_COMMAND, (WPARAM)MAKELONG(id, 0), 0);
+        QueryPerformanceCounter(&b);
+        // Flush only windows that the command actually invalidated.
+        UpdateWindow(main);
+        QueryPerformanceCounter(&c);
+        ChildCtx ctx; ctx.h = main;
+        EnumChildWindows(main, enumChild, (LPARAM)&ctx);
+        for (HWND win : ctx.wins) UpdateWindow(win);
+        QueryPerformanceCounter(&d);
+        auto ms = [&](LARGE_INTEGER& x, LARGE_INTEGER& y) {
+            return f.QuadPart ? (double)(y.QuadPart - x.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        };
+        printf("cmd %d action_ms=%.3f main_ms=%.3f children_ms=%.3f paint_ms=%.3f total_ms=%.3f\n",
+               id, ms(a, b), ms(b, c), ms(c, d), ms(b, d), ms(a, d));
+        return 0;
+    }
+    if (cmd == L"paintpart" && argc >= 3) {
+        std::wstring part = argv[2];
+        HWND target = nullptr;
+        if (part == L"main") target = main;
+        else if (part == L"editor") target = findEditor(main);
+        else if (part == L"sidebar") target = findChildByClass(main, L"JopXPSidebar");
+        else if (part == L"line") target = findChildByClass(main, L"JopXPLineNumbers");
+        else if (part == L"list") target = GetDlgItem(main, 204);
+        if (!target) { printf("part not found\n"); return 1; }
+        InvalidateRect(target, nullptr, FALSE);
+        LARGE_INTEGER f = {}, a = {}, b = {};
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        UpdateWindow(target);
+        QueryPerformanceCounter(&b);
+        double ms = f.QuadPart ? (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart : 0.0;
+        printf("part %ls paint_ms=%.3f\n", part.c_str(), ms);
+        return 0;
+    }
+    if (cmd == L"menustate") {
+        // The app logs its own menu state, because Wine menu handles are not
+        // readable from another process.
+        COPYDATASTRUCT cds = {};
+        cds.dwData = 0x4A58504D;
+        SendMessageW(main, WM_COPYDATA, 0, (LPARAM)&cds);
+        printf("menustate logged\n");
+        return 0;
+    }
+    if (cmd == L"pixelhash" && argc >= 3) {
+        std::wstring part = argv[2];
+        HWND target = nullptr;
+        if (part == L"main") target = main;
+        else if (part == L"editor") target = findEditor(main);
+        else if (part == L"preview") target = GetDlgItem(main, 999);
+        else if (part == L"sidebar") target = findChildByClass(main, L"JopXPSidebar");
+        else if (part == L"line") target = findChildByClass(main, L"JopXPLineNumbers");
+        else if (part == L"list") target = GetDlgItem(main, 204);
+        if (!target) { printf("part not found\n"); return 1; }
+        UpdateWindow(target);
+        RECT rc; GetClientRect(target, &rc);
+        int x = argc >= 7 ? _wtoi(argv[3]) : 0;
+        int y = argc >= 7 ? _wtoi(argv[4]) : 0;
+        int w = argc >= 7 ? _wtoi(argv[5]) : rc.right;
+        int h = argc >= 7 ? _wtoi(argv[6]) : rc.bottom;
+        if (w <= 0 || h <= 0) { printf("empty rect\n"); return 1; }
+        HDC src = GetDC(target);
+        HDC mem = CreateCompatibleDC(src);
+        BITMAPINFO bmi = {};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = w;
+        bmi.bmiHeader.biHeight = -h;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        HBITMAP bmp = CreateDIBSection(src, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!bmp || !bits) { printf("dib failed\n"); DeleteDC(mem); ReleaseDC(target, src); return 1; }
+        HGDIOBJ old = SelectObject(mem, bmp);
+        BitBlt(mem, 0, 0, w, h, src, x, y, SRCCOPY);
+        unsigned long long hash = 1469598103934665603ULL;
+        const unsigned char* p = (const unsigned char*)bits;
+        for (int i = 0; i < w * h * 4; ++i) { hash ^= p[i]; hash *= 1099511628211ULL; }
+        SelectObject(mem, old);
+        DeleteObject(bmp);
+        DeleteDC(mem);
+        ReleaseDC(target, src);
+        printf("pixelhash %ls hash=%016llx\n", part.c_str(), hash);
+        return 0;
+    }
     if (cmd == L"ping") {
         UINT timeout = argc > 2 ? (UINT)_wtoi(argv[2]) : 1000;
         DWORD_PTR res = 0;
@@ -418,9 +508,9 @@ int wmain(int argc, wchar_t** argv) {
         printf("focused editor %p\n", (void*)ed);
         return 0;
     }
-    if (cmd == L"editortext") {
-        HWND ed = findEditor(main);
-        if (!ed) { printf("editor not found\n"); return 1; }
+    if (cmd == L"editortext" || cmd == L"previewtext") {
+        HWND ed = cmd == L"editortext" ? findEditor(main) : GetDlgItem(main, 999);
+        if (!ed) { printf("text control not found\n"); return 1; }
         std::wstring text;
         int total = (int)SendMessageW(ed, WM_GETTEXTLENGTH, 0, 0);
         if (total > 30000) {

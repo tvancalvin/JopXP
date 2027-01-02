@@ -6,8 +6,10 @@
 //   test_sync_harness.exe joplin-push|joplin-pull|joplin-update|joplin-delete <profileDir> <url> <user> <pass>
 #include "../src/core/sync.h"
 #include "../src/core/util.h"
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 
 static int g_failures = 0;
 
@@ -371,6 +373,50 @@ static int selftest(const std::wstring& root) {
     out(util::format(L"  A: notes=%d folders=%d tags=%d resources=%d trash=%d conflicts=%d", fa.notes, fa.folders, fa.tags, fa.resources, fa.trash, fa.conflicts));
     out(util::format(L"  B: notes=%d folders=%d tags=%d resources=%d trash=%d conflicts=%d", fb.notes, fb.folders, fb.tags, fb.resources, fb.trash, fb.conflicts));
     check(fa.notes == fb.notes && fa.folders == fb.folders && fa.tags == fb.tags && fa.resources == fb.resources && fa.trash == fb.trash && fa.conflicts == fb.conflicts, L"A and B stats match");
+
+    out(L"[10] Local edit during pull is preserved");
+    {
+        std::wstring raceTarget = util::joinPath(root, L"raceTarget");
+        util::deleteDirRecursive(raceTarget); util::ensureDir(raceTarget);
+        Store ra, rb;
+        std::wstring rerr;
+        check(ra.open(util::joinPath(root, L"raceA"), &rerr), L"open race profile A");
+        check(rb.open(util::joinPath(root, L"raceB"), &rerr), L"open race profile B");
+        std::wstring rf = ra.addFolder(L"Race notebook");
+        std::wstring upd = ra.createNote(rf, L"Race update", L"base update");
+        std::wstring del = ra.createNote(rf, L"Race delete", L"base delete");
+        r = doSync(ra, folderCfg(raceTarget)); check(r.ok, L"race A initial sync");
+        r = doSync(rb, folderCfg(raceTarget)); check(r.ok, L"race B initial sync");
+        auto syncWithLocalEdit = [&](const std::wstring& id, const std::wstring& body, const std::wstring& label) {
+            bool injected = false;
+            SyncCallbacks cb;
+            cb.progress = [&](const std::wstring& line) {
+                out(L"  ... " + line);
+                if (!injected && line == L"Checking for items removed from the sync target...") {
+                    injected = true;
+                    check(ra.setNoteBody(id, body), L"local edit after buildLocal (" + label + L")");
+                }
+            };
+            SyncResult res = syncWithTarget(ra, folderCfg(raceTarget), cb);
+            out(L"  => " + res.summary());
+            return res.ok && injected;
+        };
+
+        // Remote update: edit the local note after buildLocal() but before pullPhase().
+        check(rb.setNoteBody(upd, L"remote update"), L"race B edits note remotely");
+        r = doSync(rb, folderCfg(raceTarget)); check(r.ok, L"race B pushes remote update");
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        check(syncWithLocalEdit(upd, L"local edit survives update race", L"remote update"), L"race A syncs after local edit (remote update)");
+        check(ra.note(upd).body == L"local edit survives update race", L"local edit survives remote update");
+
+        // Remote deletion: keep a local edit made after buildLocal() but before pullPhase().
+        check(rb.deleteNotePermanently(del), L"race B permanently deletes note");
+        r = doSync(rb, folderCfg(raceTarget)); check(r.ok, L"race B pushes remote deletion");
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        check(syncWithLocalEdit(del, L"local edit survives delete race", L"remote delete"), L"race A syncs after local edit (remote delete)");
+        Note kept = ra.note(del);
+        check(!kept.id.empty() && kept.body == L"local edit survives delete race", L"local edit survives remote deletion");
+    }
 
     if (g_failures == 0) out(L"SELFTEST PASSED");
     else out(util::format(L"SELFTEST FAILED: %d failure(s)", g_failures));

@@ -212,6 +212,7 @@ struct JopApp {
     bool applyingStyles = false;
     bool styledTextValid = false;
     std::wstring styledText;
+    std::vector<std::pair<long, long>> styledRanges;
     bool textCountsValid = false;
     int lineGutterWidth = 0;
     int editorWordCount = 0;
@@ -239,6 +240,9 @@ struct JopApp {
     bool syncing = false;
     std::wstring syncProgress;
     std::wstring syncStatusText;
+    bool syncConfigured = false;
+    bool syncHasLast = false;
+    std::wstring syncLastStatus;
     std::shared_ptr<std::atomic<bool>> syncCancel;
     std::thread syncThread;
 
@@ -286,6 +290,8 @@ struct JopApp {
     int sideBmpW = 0, sideBmpH = 0;
     mutable bool sideItemsValid = false;
     mutable std::vector<SideItem> sideItemsCache;
+    mutable bool statsValid = false;
+    mutable Stats statsCache;
 
     JopApp();
     ~JopApp();
@@ -335,7 +341,7 @@ struct JopApp {
     bool restoreBackupFrom(const std::wstring& path, std::wstring* err = nullptr);
 
     // Painting (ui.cpp)
-    void paint(HDC hdc);
+    void paint(HDC hdc, const RECT& clip);
     void paintTopbar(Gdiplus::Graphics& g, const Layout& L);
     void paintListHeader(Gdiplus::Graphics& g, const Layout& L);
     void paintNoteHeader(Gdiplus::Graphics& g, const Layout& L);

@@ -2072,41 +2072,43 @@ bool SyncEngine::loadRemote(std::wstring& err) {
 }
 
 bool SyncEngine::localItemExists(int type, const std::wstring& id) const {
-    // Pull uses the local_ snapshot built before push, so avoid per-item database reads.
-    auto it = local_.find(type);
-    return it != local_.end() && it->second.count(id) != 0;
+    switch (type) {
+        case 1: return !store_.note(id).id.empty();
+        case 2: return !store_.folder(id).id.empty();
+        case 4: return !store_.resource(id).id.empty();
+        case 5: return !store_.tag(id).id.empty();
+        case 6:
+            for (const auto& nt : store_.noteTags()) if (nt.id == id) return true;
+            return false;
+        default: return false;
+    }
 }
 
 int64_t SyncEngine::localItemUpdated(int type, const std::wstring& id) const {
-    auto it = local_.find(type);
-    if (it == local_.end()) return 0;
-    auto item = it->second.find(id);
-    return item == it->second.end() ? 0 : item->second.updated;
+    switch (type) {
+        case 1: return store_.note(id).updated;
+        case 2: return store_.folder(id).updated;
+        case 4: return store_.resource(id).updated;
+        case 5: return store_.tag(id).updated;
+        case 6:
+            for (const auto& nt : store_.noteTags()) if (nt.id == id) return nt.updated;
+            return 0;
+        default: return 0;
+    }
 }
 
 bool SyncEngine::folderNeedsRescue(const std::wstring& id) const {
-    // A notebook that disappeared on the target must be uploaded again if it still
-    // holds notes or subnotebooks whose current version is only local (not on the
-    // target yet). Otherwise those items would be left without a parent notebook.
-    auto notes = local_.find(1);
-    if (notes != local_.end()) {
+    for (const Note& n : store_.allNotes()) {
+        if (n.parentId != id || n.deletedTime > 0) continue;
         auto up = uploaded_.find(1);
-        for (const auto& it : notes->second) {
-            const Note& n = it.second.note;
-            if (n.parentId != id || n.deletedTime > 0) continue;
-            if (up != uploaded_.end() && up->second.count(n.id)) return true;
-            if (n.updated > store_.syncTime(1, n.id)) return true;
-        }
+        if (up != uploaded_.end() && up->second.count(n.id)) return true;
+        if (n.updated > store_.syncTime(1, n.id)) return true;
     }
-    auto folders = local_.find(2);
-    if (folders != local_.end()) {
+    for (const Folder& f : store_.folders()) {
+        if (f.parentId != id) continue;
         auto up = uploaded_.find(2);
-        for (const auto& it : folders->second) {
-            const Folder& f = it.second.folder;
-            if (f.parentId != id) continue;
-            if (up != uploaded_.end() && up->second.count(f.id)) return true;
-            if (f.updated > store_.syncTime(2, f.id)) return true;
-        }
+        if (up != uploaded_.end() && up->second.count(f.id)) return true;
+        if (f.updated > store_.syncTime(2, f.id)) return true;
     }
     return false;
 }

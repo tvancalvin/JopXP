@@ -684,19 +684,58 @@ bool aesCcmDecrypt(const std::string& key, const std::string& iv, const std::str
 // ------------------------------------------------------------------ encoding helpers
 
 static std::string toUtf16Le(const std::wstring& w) {
-    std::string out(w.size() * 2, '\0');
+    if (sizeof(wchar_t) == 2) {
+        std::string out(w.size() * 2, '\0');
+        for (size_t i = 0; i < w.size(); ++i) {
+            uint16_t v = (uint16_t)w[i];
+            out[i * 2] = (char)(v & 0xFF);
+            out[i * 2 + 1] = (char)(v >> 8);
+        }
+        return out;
+    }
+    std::string out;
+    out.reserve(w.size() * 2);
+    auto put = [&](uint16_t v) {
+        out += (char)(v & 0xFF);
+        out += (char)(v >> 8);
+    };
     for (size_t i = 0; i < w.size(); ++i) {
-        uint16_t v = (uint16_t)w[i];
-        out[i * 2] = (char)(v & 0xFF);
-        out[i * 2 + 1] = (char)(v >> 8);
+        uint32_t cp = (uint32_t)w[i];
+        if (cp <= 0xFFFF) {
+            put((uint16_t)cp);
+        } else if (cp <= 0x10FFFF) {
+            cp -= 0x10000;
+            put((uint16_t)(0xD800 + (cp >> 10)));
+            put((uint16_t)(0xDC00 + (cp & 0x3FF)));
+        } else {
+            put(0xFFFD);
+        }
     }
     return out;
 }
 static std::wstring fromUtf16Le(const std::string& b) {
-    std::wstring out(b.size() / 2, L'\0');
+    if (sizeof(wchar_t) == 2) {
+        std::wstring out(b.size() / 2, L'\0');
+        for (size_t i = 0; i + 1 < b.size(); i += 2) {
+            uint16_t v = (uint16_t)((unsigned char)b[i] | ((unsigned char)b[i + 1] << 8));
+            out[i / 2] = (wchar_t)v;
+        }
+        return out;
+    }
+    std::wstring out;
+    out.reserve(b.size() / 2);
     for (size_t i = 0; i + 1 < b.size(); i += 2) {
         uint16_t v = (uint16_t)((unsigned char)b[i] | ((unsigned char)b[i + 1] << 8));
-        out[i / 2] = (wchar_t)v;
+        if (v >= 0xD800 && v <= 0xDBFF && i + 3 < b.size()) {
+            uint16_t lo = (uint16_t)((unsigned char)b[i + 2] | ((unsigned char)b[i + 3] << 8));
+            if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                uint32_t cp = 0x10000 + (((uint32_t)(v - 0xD800)) << 10) + (lo - 0xDC00);
+                out += (wchar_t)cp;
+                i += 2;
+                continue;
+            }
+        }
+        out += (wchar_t)v;
     }
     return out;
 }
@@ -981,6 +1020,17 @@ bool decryptText(const std::string& keyStr, const std::string& message, std::wst
         p += len;
         std::wstring chunk;
         if (!decryptBlockToWide(methodOut, keyStr, block, chunk, err)) return false;
+        // A UTF-16 block can end between the two surrogate units of one character.
+        if (sizeof(wchar_t) == 4 && (methodOut == 10 || methodOut == 11) && !outPlainText.empty() && !chunk.empty()) {
+            wchar_t hi = outPlainText.back();
+            wchar_t lo = chunk.front();
+            if (hi >= 0xD800 && hi <= 0xDBFF && lo >= 0xDC00 && lo <= 0xDFFF) {
+                uint32_t cp = 0x10000 + (((uint32_t)(hi - 0xD800)) << 10) + (lo - 0xDC00);
+                outPlainText.back() = (wchar_t)cp;
+                outPlainText.append(chunk, 1, std::wstring::npos);
+                continue;
+            }
+        }
         outPlainText += chunk;
     }
     return true;

@@ -59,9 +59,36 @@ void openPreviewLink(JopApp* app, LPARAM lp) {
     }
 }
 
+static void logMenuItems(HWND h, HMENU menu, int depth) {
+    if (!menu || depth > 4) return;
+    // Let the main window refresh dynamic check marks as it does when a menu opens.
+    SendMessageW(h, WM_INITMENUPOPUP, (WPARAM)menu, 0);
+    int count = GetMenuItemCount(menu);
+    for (int i = 0; i < count; ++i) {
+        wchar_t buf[256] = {};
+        GetMenuStringW(menu, (UINT)i, buf, 255, MF_BYPOSITION);
+        UINT st = GetMenuState(menu, (UINT)i, MF_BYPOSITION);
+        UINT id = GetMenuItemID(menu, (UINT)i);
+        util::logLine(util::format(L"MENUSTATE depth=%d id=%u checked=%d disabled=%d text=%s",
+            depth, (unsigned)id, (st & MF_CHECKED) ? 1 : 0, (st & MF_GRAYED) ? 1 : 0, buf));
+        HMENU sub = GetSubMenu(menu, i);
+        if (sub) logMenuItems(h, sub, depth + 1);
+    }
+}
+
 LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     JopApp* app = (JopApp*)GetWindowLongPtrW(h, GWLP_USERDATA);
     switch (msg) {
+        case WM_COPYDATA: {
+            COPYDATASTRUCT* cds = (COPYDATASTRUCT*)lp;
+            if (cds && cds->dwData == 0x4A58504D && app) {
+                util::logLine(L"MENUSTATE BEGIN");
+                logMenuItems(h, GetMenu(h), 0);
+                util::logLine(L"MENUSTATE END");
+                return TRUE;
+            }
+            break;
+        }
         case WM_NCCREATE: {
             CREATESTRUCTW* cs = (CREATESTRUCTW*)lp;
             app = (JopApp*)cs->lpCreateParams;
@@ -86,7 +113,7 @@ LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (!app) break;
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
-            app->paint(dc);
+            app->paint(dc, ps.rcPaint);
             EndPaint(h, &ps);
             return 0;
         }

@@ -86,6 +86,14 @@ makensis scripts/JopXP.nsi
 
 This creates `dist/JopXP-0.3.5-beta-Setup.exe`. It installs `JopXP.exe`, `JopXP.chm`, and `README.md` into Program Files, adds Start Menu and desktop shortcuts, and includes an uninstaller. Build the app first so `dist/JopXP.exe` and `dist/JopXP.chm` exist.
 
+To build and check the release files without changing git or GitHub:
+
+```bash
+bash scripts/release.sh --prepare
+```
+
+Run `bash scripts/release.sh` to build, package, tag, publish the GitHub release, and push (`--help` lists safe flags such as `--no-push`, `--skip-release`, and `--allow-dirty`).
+
 ## Tests
 
 The tests run on Linux with Wine. Some tests start local fake sync servers, so they need free local TCP ports.
@@ -120,8 +128,17 @@ python3 tests/test_line_numbers.py
 # Status bar position and word/character count options
 python3 tests/test_status_bar.py
 
+# Hidden theme shortcut/menu state, hidden preview save, sidebar refresh
+python3 tests/test_ui_behaviors.py
+
+# Core regression tests for review fixes
+python3 tests/test_review_fixes.py
+
 # Styled editor long-note benchmark
 python3 tests/bench_styled_editor.py
+
+# Long-note save, load and real-paint benchmark
+python3 tests/bench_long_note.py
 
 # Release setup check under Wine (install, file hashes, uninstall)
 bash scripts/check_release.sh

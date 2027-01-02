@@ -1474,9 +1474,18 @@ ITextDocument* editorTextDocument(HWND editor) {
 
 void JopApp::applyMarkdownStyles(bool full) {
     if (!editor || layoutMode != 2 || !hasNote || applyingStyles) return;
-    if (!styledTextValid) full = true;
+    bool wasStyled = styledTextValid;
+    if (!wasStyled) full = true;
+    std::wstring oldText = wasStyled ? styledText : std::wstring();
     std::wstring text = getRichDocText(editor);
     if (!full && text == styledText) return;
+    size_t diffPrefix = 0;
+    ptrdiff_t diffDelta = 0;
+    if (wasStyled) {
+        size_t dl = std::min(text.size(), oldText.size());
+        while (diffPrefix < dl && text[diffPrefix] == oldText[diffPrefix]) ++diffPrefix;
+        diffDelta = (ptrdiff_t)text.size() - (ptrdiff_t)oldText.size();
+    }
 
     size_t rangeStart = 0, rangeEnd = text.size();
     bool inFence = false;
@@ -1490,9 +1499,8 @@ void JopApp::applyMarkdownStyles(bool full) {
         while (suffix < maxSuffix && text[text.size() - 1 - suffix] == old[old.size() - 1 - suffix]) ++suffix;
         size_t changeEnd = text.size() - suffix;
         if (!text.empty()) {
-            size_t pos = changeEnd > prefix ? changeEnd - 1 : (prefix > 0 ? prefix - 1 : 0);
-            rangeStart = lineStartAt(text, pos);
-            rangeEnd = nextLineStart(text, pos);
+            rangeStart = lineStartAt(text, prefix);
+            rangeEnd = nextLineStart(text, changeEnd);
         }
         if (rangeEnd < text.size()) {
             size_t oldBoundary = rangeEnd + old.size() - text.size();
@@ -1518,14 +1526,44 @@ void JopApp::applyMarkdownStyles(bool full) {
     base.crTextColor = CL_TEXT;
     wcscpy(base.szFaceName, uiFace.c_str());
     base.bCharSet = DEFAULT_CHARSET;
-    if (full || (rangeStart == 0 && rangeEnd == text.size())) {
-        SendMessageW(editor, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&base);
-    } else if (rangeEnd > rangeStart) {
-        CHARRANGE baseRange = { (long)rangeStart, (long)rangeEnd };
-        SendMessageW(editor, EM_EXSETSEL, 0, (LPARAM)&baseRange);
+    bool fullRange = full || (rangeStart == 0 && rangeEnd == text.size());
+    auto applyBase = [&](long a, long b) {
+        if (b <= a) return;
+        CHARRANGE br = { a, b };
+        SendMessageW(editor, EM_EXSETSEL, 0, (LPARAM)&br);
         SendMessageW(editor, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&base);
+    };
+    auto mergeRanges = [](std::vector<std::pair<long, long>>& v) {
+        if (v.empty()) return;
+        std::sort(v.begin(), v.end());
+        size_t w = 0;
+        for (size_t i = 1; i < v.size(); ++i) {
+            if (v[i].first <= v[w].second) v[w].second = std::max(v[w].second, v[i].second);
+            else v[++w] = v[i];
+        }
+        v.resize(w + 1);
+    };
+    auto mapOld = [&](long p) -> long {
+        long q = ((size_t)p < diffPrefix) ? p : (long)((ptrdiff_t)p + diffDelta);
+        if (q < 0) q = 0;
+        if (q > (long)text.size()) q = (long)text.size();
+        return q;
+    };
+    if (!wasStyled) {
+        // Fresh or reset document text already uses the default base character format.
+    } else if (fullRange) {
+        std::vector<std::pair<long, long>> oldMapped;
+        for (const auto& r : styledRanges) {
+            long a = mapOld(r.first), b = mapOld(r.second);
+            if (b > a) oldMapped.push_back({ a, b });
+        }
+        mergeRanges(oldMapped);
+        for (const auto& r : oldMapped) applyBase(r.first, r.second);
+    } else if (rangeEnd > rangeStart) {
+        applyBase((long)rangeStart, (long)rangeEnd);
     }
 
+    std::vector<std::pair<long, long>> newRanges;
     auto setRange = [&](long a, long b, DWORD mask, DWORD effects, const wchar_t* face, int yHeight, COLORREF color) {
         if (b <= a) return;
         CHARRANGE cr = { a, b };
@@ -1538,6 +1576,7 @@ void JopApp::applyMarkdownStyles(bool full) {
         if (mask & CFM_SIZE) cf.yHeight = (LONG)yHeight;
         if (mask & CFM_COLOR) cf.crTextColor = color;
         SendMessageW(editor, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+        newRanges.push_back({ a, b });
     };
     auto isWordChar = [](wchar_t c) {
         return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c >= 128;
@@ -1673,6 +1712,24 @@ void JopApp::applyMarkdownStyles(bool full) {
         pos = next;
     }
     flushCode();
+    mergeRanges(newRanges);
+    if (!wasStyled || fullRange) {
+        styledRanges = std::move(newRanges);
+    } else {
+        std::vector<std::pair<long, long>> keep;
+        for (const auto& r : styledRanges) {
+            long a = mapOld(r.first), b = mapOld(r.second);
+            if (b <= a) continue;
+            if (b <= (long)rangeStart || a >= (long)rangeEnd) keep.push_back({ a, b });
+            else {
+                if (a < (long)rangeStart) keep.push_back({ a, (long)rangeStart });
+                if (b > (long)rangeEnd) keep.push_back({ (long)rangeEnd, b });
+            }
+        }
+        keep.insert(keep.end(), newRanges.begin(), newRanges.end());
+        mergeRanges(keep);
+        styledRanges = std::move(keep);
+    }
 
     CHARRANGE restore = { savedSel.cpMin, savedSel.cpMax };
     if (restore.cpMin < 0) restore.cpMin = 0;
@@ -1734,7 +1791,12 @@ void JopApp::applyTheme() {
     if (sidebar) RedrawWindow(sidebar, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
     if (noteList) RedrawWindow(noteList, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
     if (lineNumbers) RedrawWindow(lineNumbers, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
-    if (layoutMode == 2 && hasNote) applyMarkdownStyles();
+    if (layoutMode == 2 && hasNote) {
+        styledTextValid = false;
+        styledText.clear();
+        styledRanges.clear();
+        applyMarkdownStyles();
+    }
     if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
 }
 
@@ -2021,6 +2083,11 @@ void JopApp::setLayoutMode(int mode) {
     layoutMode = mode;
     store.setIntSetting(L"editor.layout", mode);
     previewDirty = true;
+    if (mode != 2) {
+        styledTextValid = false;
+        styledText.clear();
+        styledRanges.clear();
+    }
     if (mode == 1) renderPreview();
     else if (mode == 2 && hasNote) applyMarkdownStyles();
     else applyEditorColors();
@@ -2129,11 +2196,16 @@ bool JopApp::restoreBackupFrom(const std::wstring& path, std::wstring* err) {
 // Painting helpers / top bar / status
 // ============================================================================
 
-void JopApp::paint(HDC hdc) {
+void JopApp::paint(HDC hdc, const RECT& clip) {
     RECT rc; GetClientRect(hwnd, &rc);
     int w = rc.right, h = rc.bottom;
     HDC mem = acquireBackBuffer(hdc, w, h, mainMemDC, mainBmp, mainOldBmp, mainBmpW, mainBmpH);
     if (!mem) return;
+    bool clipped = clip.right > clip.left && clip.bottom > clip.top;
+    auto hit = [&](int l, int t, int r, int b) {
+        return !clipped || (r > clip.left && l < clip.right && b > clip.top && t < clip.bottom);
+    };
+    auto hitRect = [&](const RECT& r) { return hit(r.left, r.top, r.right, r.bottom); };
     {
         Graphics g(mem);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -2147,38 +2219,46 @@ void JopApp::paint(HDC hdc) {
         }
         Layout L = getLayout();
         if (distractionFree) {
-            SolidBrush pageBrush(GC(CL_WHITE));
-            g.FillRectangle(&pageBrush, (float)L.editArea.left, (float)L.editArea.top,
-                (float)(L.editArea.right - L.editArea.left), (float)(L.editArea.bottom - L.editArea.top));
+            if (hitRect(L.editArea)) {
+                SolidBrush pageBrush(GC(CL_WHITE));
+                g.FillRectangle(&pageBrush, (float)L.editArea.left, (float)L.editArea.top,
+                    (float)(L.editArea.right - L.editArea.left), (float)(L.editArea.bottom - L.editArea.top));
+            }
             paintDfToolbar(g, L);
         } else {
             // Content background and separators.
             SolidBrush sidebarBrush(GC(CL_SIDEBAR));
             SolidBrush borderBrush(GC(CL_BORDER));
             Pen borderPen(GC(CL_BORDER), 1.0f);
-            g.FillRectangle(&sidebarBrush, 0, L.contentTop, L.sidebarW, L.contentBottom - L.contentTop);
-            g.FillRectangle(&borderBrush, L.sidebarW - 1, L.contentTop, 1, L.contentBottom - L.contentTop);
-            g.FillRectangle(&sidebarBrush, L.status.left, L.status.top, w, L.status.bottom - L.status.top);
-            g.DrawLine(&borderPen, 0.0f, (float)L.status.top + 0.5f, (float)w, (float)L.status.top + 0.5f);
+            if (hit(0, L.contentTop, L.sidebarW, L.contentBottom))
+                g.FillRectangle(&sidebarBrush, 0, L.contentTop, L.sidebarW, L.contentBottom - L.contentTop);
+            if (hit(L.sidebarW - 1, L.contentTop, L.sidebarW, L.contentBottom))
+                g.FillRectangle(&borderBrush, L.sidebarW - 1, L.contentTop, 1, L.contentBottom - L.contentTop);
+            if (hitRect(L.status)) {
+                g.FillRectangle(&sidebarBrush, L.status.left, L.status.top, w, L.status.bottom - L.status.top);
+                g.DrawLine(&borderPen, 0.0f, (float)L.status.top + 0.5f, (float)w, (float)L.status.top + 0.5f);
+            }
             // Right border of the note list.
-            g.FillRectangle(&borderBrush, L.sidebarW + L.listW - 1, L.contentTop, 1, L.contentBottom - L.contentTop);
+            if (hit(L.sidebarW + L.listW - 1, L.contentTop, L.sidebarW + L.listW, L.contentBottom))
+                g.FillRectangle(&borderBrush, L.sidebarW + L.listW - 1, L.contentTop, 1, L.contentBottom - L.contentTop);
             // Small grips show that the left panels can be dragged wider.
             SolidBrush grip(GC(CL_FAINT));
-            auto gripDots = [&](int x) {
-                int cy = (L.contentTop + L.contentBottom) / 2;
-                for (int i = -3; i <= 3; ++i) g.FillRectangle(&grip, x - 1, cy + i * 4 - 1, 2, 2);
-            };
-            if (!L.sidebarCollapsed) gripDots(L.sidebarW - 1);
-            if (!L.listCollapsed) gripDots(L.sidebarW + L.listW - 1);
+            int gcy = (L.contentTop + L.contentBottom) / 2;
+            if (!L.sidebarCollapsed && hit(L.sidebarW - 2, gcy - 14, L.sidebarW + 1, gcy + 14)) {
+                for (int i = -3; i <= 3; ++i) g.FillRectangle(&grip, L.sidebarW - 2, gcy + i * 4 - 1, 2, 2);
+            }
+            if (!L.listCollapsed && hit(L.sidebarW + L.listW - 2, gcy - 14, L.sidebarW + L.listW + 1, gcy + 14)) {
+                for (int i = -3; i <= 3; ++i) g.FillRectangle(&grip, L.sidebarW + L.listW - 2, gcy + i * 4 - 1, 2, 2);
+            }
 
-            paintTopbar(g, L);
-            paintListHeader(g, L);
-            paintNoteHeader(g, L);
-            paintToolbar(g, L);
+            if (hitRect(L.topbar)) paintTopbar(g, L);
+            if (hitRect(L.listHeader)) paintListHeader(g, L);
+            if (hit(L.editorX, L.contentTop, w, L.toolbar.top)) paintNoteHeader(g, L);
+            if (hitRect(L.toolbar)) paintToolbar(g, L);
         }
         if (!hasNote) {
-            if (!distractionFree) paintEmpty(g, L);
-        } else if (layoutMode == 1) {
+            if (!distractionFree && hitRect(L.editArea)) paintEmpty(g, L);
+        } else if (layoutMode == 1 && hitRect(L.splitter)) {
             // Splitter line and grip.
             int sx = (L.splitter.left + L.splitter.right) / 2;
             Pen splitPen(GC(CL_BORDER), 1.0f);
@@ -2186,7 +2266,7 @@ void JopApp::paint(HDC hdc) {
             g.DrawLine(&splitPen, (float)sx, (float)L.splitter.top + 6, (float)sx, (float)L.splitter.bottom - 6);
             g.FillRectangle(&splitBrush, sx - 1, L.splitter.top + (L.splitter.bottom - L.splitter.top) / 2 - 14, 2, 28);
         }
-        if (!distractionFree) {
+        if (!distractionFree && hitRect(L.status)) {
             paintStatus(g, L);
             if (!toast.empty() && util::nowMs() < toastUntil) paintToast(g, L);
         }
@@ -2233,9 +2313,8 @@ void JopApp::paintTopbar(Graphics& g, const Layout& L) {
     bool hovSync = PtInRect(&L.btnSync, mouse) != FALSE;
     if (hovSync) fillRound(g, syncR, 8.0f, GC(CL_HOVER));
     iconSync(g, (float)(L.btnSync.left + L.btnSync.right) / 2.0f, 28.0f, 6.5f, GC(syncing ? CL_ACCENT : CL_MUTED), syncing);
-    std::wstring target = store.getSetting(L"sync.target", L"none");
-    if (target != L"none" && !target.empty()) {
-        Color dot = syncing ? GC(CL_ACCENT) : (store.getSetting(L"sync.lastStatus", L"") == L"error" ? GC(CL_DANGER) : (store.getSetting(L"sync.last", L"").empty() ? GC(CL_AMBER) : GC(CL_GREEN)));
+    if (syncConfigured) {
+        Color dot = syncing ? GC(CL_ACCENT) : (syncLastStatus == L"error" ? GC(CL_DANGER) : (!syncHasLast ? GC(CL_AMBER) : GC(CL_GREEN)));
         SolidBrush dotBrush(dot);
         g.FillEllipse(&dotBrush, (float)L.btnSync.right - 10.0f, (float)L.btnSync.top + 5.0f, 6.0f, 6.0f);
     }
@@ -2290,21 +2369,20 @@ void JopApp::paintListHeader(Graphics& g, const Layout& L) {
 void JopApp::paintStatus(Graphics& g, const Layout& L) {
     int cy = (L.status.top + L.status.bottom) / 2;
     if (!(toast.empty() || util::nowMs() >= toastUntil)) return; // toast covers the left status area
-    std::wstring target = store.getSetting(L"sync.target", L"none");
     std::wstring text = syncStatusText;
     Color dot = GC(CL_FAINT);
     if (syncing) { dot = GC(CL_ACCENT); text = syncProgress.empty() ? L"Syncing..." : syncProgress; }
-    else if (target.empty() || target == L"none") { dot = GC(CL_FAINT); text = L"Sync is off"; }
+    else if (!syncConfigured) { dot = GC(CL_FAINT); text = L"Sync is off"; }
     else if (!text.empty()) {
-        std::wstring ls = store.getSetting(L"sync.lastStatus", L"");
-        if (ls == L"error") dot = GC(CL_DANGER);
-        else if (ls == L"ok") dot = GC(CL_GREEN);
+        if (syncLastStatus == L"error") dot = GC(CL_DANGER);
+        else if (syncLastStatus == L"ok") dot = GC(CL_GREEN);
         else dot = GC(CL_AMBER);
     }
     SolidBrush br(dot);
     g.FillEllipse(&br, 12.0f, (float)cy - 3.5f, 7.0f, 7.0f);
 
-    Stats st = store.stats();
+    if (!statsValid) { statsCache = store.stats(); statsValid = true; }
+    const Stats& st = statsCache;
     std::wstring right;
     auto addPart = [&](const std::wstring& part) {
         if (!right.empty()) right += L"  |  ";
@@ -3014,6 +3092,7 @@ void JopApp::refreshSidebar() {
     folders = store.folders();
     tags = store.tags();
     sideItemsValid = false;
+    statsValid = false;
     if (sidebar) InvalidateRect(sidebar, nullptr, FALSE);
 }
 
@@ -3026,6 +3105,8 @@ void JopApp::refreshAll(bool keepNote, bool reloadCurrent) {
 
 void JopApp::refreshNoteList(bool reloadCurrent) {
     if (!noteList) return;
+    statsValid = false;
+    int oldTotal = totalNotes;
     const int pageSize = 100;
     items = store.notes(currentQuery(), pageSize, 0);
     totalNotes = store.countNotes(currentQuery());
@@ -3055,6 +3136,7 @@ void JopApp::refreshNoteList(bool reloadCurrent) {
         clearSelectedNote();
     }
     updateWindowTitle();
+    if (totalNotes != oldTotal) InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 void JopApp::loadMoreNotes() {
@@ -3250,7 +3332,13 @@ void JopApp::loadNote(const std::wstring& id) {
     layoutChildren();
     if (lineNumbers) InvalidateRect(lineNumbers, nullptr, FALSE);
     updateWindowTitle();
-    InvalidateRect(hwnd, nullptr, FALSE);
+    if (distractionFree) {
+        InvalidateRect(hwnd, nullptr, FALSE);
+    } else {
+        Layout L = getLayout();
+        RECT inv = { L.editorX, L.contentTop, L.client.right, L.status.bottom };
+        InvalidateRect(hwnd, &inv, FALSE);
+    }
 }
 
 bool JopApp::commitEditor(bool renderNow) {
@@ -4607,10 +4695,13 @@ SyncConfig JopApp::syncConfig() const {
 
 void JopApp::setSyncStatusFromStore() {
     std::wstring target = store.getSetting(L"sync.target", L"none");
-    if (syncing) { syncStatusText = syncProgress.empty() ? L"Syncing..." : syncProgress; return; }
-    if (target.empty() || target == L"none") { syncStatusText = L"Sync is off - open Settings to set it up"; return; }
+    syncConfigured = !(target.empty() || target == L"none");
     std::wstring last = store.getSetting(L"sync.last", L"");
     std::wstring status = store.getSetting(L"sync.lastStatus", L"");
+    syncHasLast = !last.empty();
+    syncLastStatus = status;
+    if (syncing) { syncStatusText = syncProgress.empty() ? L"Syncing..." : syncProgress; return; }
+    if (!syncConfigured) { syncStatusText = L"Sync is off - open Settings to set it up"; return; }
     if (status == L"error") {
         std::wstring err = store.getSetting(L"sync.lastError", L"unknown error");
         if (err.size() > 90) err = err.substr(0, 87) + L"...";
